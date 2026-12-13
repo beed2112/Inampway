@@ -2,7 +2,7 @@
 
 A native Linux music player in the classic 2.x style, written in Rust. It wears classic `.wsz` skins pixel for pixel, plays your music files, and streams from your Plex server.
 
-![Main, equalizer and playlist windows with the bundled Classic skin](docs/classic.png)
+![Main, equalizer and playlist windows with the bundled Classic skin](docs/pmaniw.png)
 
 - **Skins:** any classic `.wsz` skin, drawn from its own sprite sheets at the original positions and scaled up in whole steps (2× by default), so it stays crisp. Thousands of skins are at the Winamp Skin Museum (https://skins.webamp.org/).
 - **Windows:** main, equalizer, playlist and Plex library. They snap to each other and to the screen edges, and the main window pulls its docked stack along. Windowshade mode (double-click the title bar). Double size (Ctrl+D).
