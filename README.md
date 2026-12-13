@@ -18,7 +18,7 @@ A native Linux music player in the classic 2.x style, written in Rust. It wears 
 ## 1. Clone
 
 ```bash
-git clone https://github.com/beed2112/pmAniW-rs.git
+git clone http://freewill:8080/root/pmAniW-rs.git
 cd pmAniW-rs
 ```
 
