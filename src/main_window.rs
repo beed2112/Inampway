@@ -1,6 +1,6 @@
 //! The main window: 275×116, every piece at the classic 2.x position from the skin's sprite sheets.
-//! Phase 1: real layout, buttons, sliders and toggles, with a simulated clock instead of audio.
 
+use crate::core::{Core, PlayState};
 use crate::gfx::Bitmap;
 use crate::skin::{draw_text, Skin};
 use std::time::Instant;
@@ -63,14 +63,7 @@ pub fn hit(x: i32, y: i32) -> Option<Ctrl> {
         .map(|r| r.0)
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum PlayState {
-    Stopped,
-    Playing,
-    Paused,
-}
-
-/// What a button press asks the app to do beyond this window.
+/// What a click asks the app to do beyond this window.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     None,
@@ -78,34 +71,17 @@ pub enum Action {
     Minimize,
     DragWindow,
     ToggleDouble,
+    OpenFiles,
+    ToggleEqWindow,
+    TogglePlWindow,
+    Menu,
+    Shade,
 }
-
-struct Track {
-    artist: &'static str,
-    title: &'static str,
-    secs: f64,
-}
-
-// placeholders until phase 2 plays real files
-const DEMO: &[Track] = &[
-    Track { artist: "pmAniW-rs", title: "Phase 1 skin renderer test", secs: 245.0 },
-    Track { artist: "Demo Artist", title: "A second track", secs: 187.0 },
-    Track { artist: "Demo Artist", title: "Short one", secs: 42.0 },
-];
 
 pub struct MainWindow {
-    pub state: PlayState,
-    pub pos: f64,
-    pub volume: f64,  // 0..=100
-    pub balance: f64, // -100..=100
-    pub shuffle: bool,
-    pub repeat: bool,
-    pub eq_on: bool,
-    pub pl_on: bool,
     pub remaining: bool,
     pub focused: bool,
     pub double: bool,
-    track: usize,
     pressed: Option<Ctrl>,
     hover: Option<Ctrl>,
     seek_preview: Option<f64>,
@@ -124,18 +100,9 @@ impl MainWindow {
     pub fn new() -> Self {
         let now = Instant::now();
         MainWindow {
-            state: PlayState::Stopped,
-            pos: 0.0,
-            volume: 75.0,
-            balance: 0.0,
-            shuffle: false,
-            repeat: false,
-            eq_on: false,
-            pl_on: false,
             remaining: false,
             focused: true,
             double: false,
-            track: 0,
             pressed: None,
             hover: None,
             seek_preview: None,
@@ -145,121 +112,77 @@ impl MainWindow {
         }
     }
 
-    fn len(&self) -> f64 {
-        DEMO[self.track].secs
-    }
-
-    fn song_title(&self) -> String {
-        let t = &DEMO[self.track];
-        let s = t.secs as u32;
-        format!("{}. {} - {} ({}:{:02})", self.track + 1, t.artist, t.title, s / 60, s % 60)
-    }
-
-    /// Advances the simulated clock and the scrolling title. Returns true if anything moved.
-    pub fn tick(&mut self, dt: f64, now: Instant) -> bool {
-        let mut moved = false;
-        if self.state == PlayState::Playing {
-            self.pos += dt;
-            if self.pos >= self.len() {
-                self.next();
+    fn song_title(core: &Core) -> String {
+        if let Some((n, _)) = &core.notice {
+            return n.clone();
+        }
+        let Some(e) = core.current() else { return "pmAniW".to_string() };
+        match core.duration() {
+            Some(d) => {
+                let s = d.round() as u32;
+                format!("{}. {} ({}:{:02})", core.cur + 1, e.title, s / 60, s % 60)
             }
-            moved = true;
+            None => format!("{}. {}", core.cur + 1, e.title),
         }
-        if self.state == PlayState::Paused {
-            moved = true; // blinking time
-        }
+    }
+
+    pub fn reset_marquee(&mut self) {
+        self.marquee_px = 0;
+    }
+
+    /// Advances the scrolling title. Returns true if anything moved.
+    pub fn tick(&mut self, now: Instant) -> bool {
         if now.duration_since(self.marquee_at).as_millis() >= 200 {
             self.marquee_at = now;
             self.marquee_px += 5;
-            moved = true;
+            return true;
         }
-        moved
-    }
-
-    // ---- transport
-    pub fn play(&mut self) {
-        if self.state != PlayState::Paused {
-            self.pos = 0.0;
-        }
-        self.state = PlayState::Playing;
-    }
-    pub fn pause(&mut self) {
-        self.state = match self.state {
-            PlayState::Playing => PlayState::Paused,
-            PlayState::Paused => PlayState::Playing,
-            s => s,
-        };
-    }
-    pub fn stop(&mut self) {
-        self.state = PlayState::Stopped;
-        self.pos = 0.0;
-    }
-    fn change_track(&mut self, i: usize) {
-        self.track = i;
-        self.pos = 0.0;
-        self.marquee_px = 0;
-    }
-    pub fn next(&mut self) {
-        if self.track + 1 < DEMO.len() {
-            self.change_track(self.track + 1);
-        } else if self.repeat {
-            self.change_track(0);
-        } else {
-            self.change_track(self.track);
-            self.state = PlayState::Stopped;
-        }
-    }
-    pub fn prev(&mut self) {
-        self.change_track(self.track.checked_sub(1).unwrap_or(if self.repeat { DEMO.len() - 1 } else { 0 }));
-    }
-    pub fn seek_by(&mut self, d: f64) {
-        if self.state != PlayState::Stopped {
-            self.pos = (self.pos + d).clamp(0.0, self.len());
-        }
-    }
-    pub fn volume_by(&mut self, d: f64) {
-        self.volume = (self.volume + d).clamp(0.0, 100.0);
+        false
     }
 
     // ---- mouse
-    fn slider(&mut self, c: Ctrl, x: i32) {
+    fn slider(&mut self, core: &mut Core, c: Ctrl, x: i32) {
         match c {
-            Ctrl::Volume => self.volume = ((x - 107 - 7) as f64 / 54.0 * 100.0).clamp(0.0, 100.0),
+            Ctrl::Volume => core.set_volume((x - 107 - 7) as f64 / 54.0 * 100.0),
             Ctrl::Balance => {
                 let b = ((x - 177 - 7) as f64 / 24.0 * 200.0 - 100.0).clamp(-100.0, 100.0);
-                self.balance = if b.abs() < 15.0 { 0.0 } else { b }; // snaps to the middle
+                core.set_balance(if b.abs() < 15.0 { 0.0 } else { b }); // snaps to the middle
             }
-            Ctrl::Seek => self.seek_preview = Some(((x - 16 - 14) as f64 / 219.0).clamp(0.0, 1.0) * self.len()),
+            Ctrl::Seek => {
+                if let Some(d) = core.duration() {
+                    self.seek_preview = Some(((x - 16 - 14) as f64 / 219.0).clamp(0.0, 1.0) * d)
+                }
+            }
             _ => {}
         }
     }
 
-    pub fn mouse_down(&mut self, x: i32, y: i32) -> Action {
+    pub fn mouse_down(&mut self, core: &mut Core, x: i32, y: i32) -> Action {
         let Some(c) = hit(x, y) else { return Action::None };
         if c == Ctrl::TitleBar {
             return Action::DragWindow;
         }
-        if c == Ctrl::Seek && self.state == PlayState::Stopped {
+        if c == Ctrl::Seek && (core.state == PlayState::Stopped || core.duration().is_none()) {
             return Action::None;
         }
         self.pressed = Some(c);
         self.hover = Some(c);
-        self.slider(c, x);
+        self.slider(core, c, x);
         Action::None
     }
 
-    pub fn mouse_move(&mut self, x: i32, y: i32) -> bool {
+    pub fn mouse_move(&mut self, core: &mut Core, x: i32, y: i32) -> bool {
         let Some(c) = self.pressed else { return false };
         self.hover = hit(x, y);
-        self.slider(c, x);
+        self.slider(core, c, x);
         true
     }
 
-    pub fn mouse_up(&mut self, x: i32, y: i32) -> Action {
+    pub fn mouse_up(&mut self, core: &mut Core, x: i32, y: i32) -> Action {
         let Some(c) = self.pressed.take() else { return Action::None };
         if c == Ctrl::Seek {
             if let Some(p) = self.seek_preview.take() {
-                self.pos = p;
+                core.seek(p);
             }
         }
         if hit(x, y) != Some(c) {
@@ -268,19 +191,25 @@ impl MainWindow {
         match c {
             Ctrl::Close => return Action::Close,
             Ctrl::Minimize => return Action::Minimize,
-            Ctrl::Prev => self.prev(),
-            Ctrl::Play => self.play(),
-            Ctrl::Pause => self.pause(),
-            Ctrl::Stop => self.stop(),
-            Ctrl::Next => self.next(),
-            Ctrl::Shuffle => self.shuffle = !self.shuffle,
-            Ctrl::Repeat => self.repeat = !self.repeat,
-            Ctrl::Eq => self.eq_on = !self.eq_on,
-            Ctrl::Pl => self.pl_on = !self.pl_on,
+            Ctrl::Options => return Action::Menu,
+            Ctrl::Shade => return Action::Shade,
+            Ctrl::Eject => return Action::OpenFiles,
+            Ctrl::Eq => return Action::ToggleEqWindow,
+            Ctrl::Pl => return Action::TogglePlWindow,
+            Ctrl::Prev => core.prev(),
+            Ctrl::Play => core.play(),
+            Ctrl::Pause => core.pause(),
+            Ctrl::Stop => core.stop(),
+            Ctrl::Next => core.next(),
+            Ctrl::Shuffle => core.shuffle = !core.shuffle,
+            Ctrl::Repeat => core.repeat = !core.repeat,
             Ctrl::Time => self.remaining = !self.remaining,
             // the D of the clutter bar: double size
             Ctrl::Clutter if (47..55).contains(&y) => return Action::ToggleDouble,
             _ => {}
+        }
+        if matches!(c, Ctrl::Prev | Ctrl::Next | Ctrl::Play) {
+            self.reset_marquee();
         }
         Action::None
     }
@@ -290,7 +219,7 @@ impl MainWindow {
     }
 
     // ---- drawing
-    pub fn draw(&self, f: &mut Bitmap, skin: &Skin, now: Instant) {
+    pub fn draw(&self, f: &mut Bitmap, skin: &Skin, core: &Core, eq_open: bool, pl_open: bool, now: Instant) {
         f.fill(0, 0, W as i32, H as i32, 0);
         skin.draw(f, "main", 0, 0, W as i32, H as i32, 0, 0);
 
@@ -315,43 +244,49 @@ impl MainWindow {
         }
 
         // play state
-        let ps = match self.state {
+        let ps = match core.state {
             PlayState::Playing => 0,
             PlayState::Paused => 9,
             PlayState::Stopped => 18,
         };
         skin.draw(f, "playpaus", ps, 0, 9, 9, 26, 28);
-        if self.state == PlayState::Playing {
+        if core.state == PlayState::Playing {
             skin.draw(f, "playpaus", 36, 0, 3, 9, 24, 28); // the green "in sync" sliver (39 is the red "busy" one)
         }
 
-        self.draw_time(f, skin, now);
-        self.draw_marquee(f, skin);
+        self.draw_time(f, skin, core, now);
+        self.draw_marquee(f, skin, core);
 
         // kbps / kHz / stereo
-        let playing = self.state != PlayState::Stopped;
-        if playing {
-            draw_text(f, skin, "128", 111, 43);
-            draw_text(f, skin, "44", 156, 43);
+        let playing = core.state != PlayState::Stopped;
+        let info = core.info.as_ref().filter(|_| playing);
+        if let Some(i) = info {
+            if let Some(k) = i.kbps {
+                let k = k.min(999).to_string();
+                draw_text(f, skin, &format!("{k:>3}"), 111, 43);
+            }
+            let khz = ((i.rate as f64) / 1000.0).round() as u32;
+            draw_text(f, skin, &format!("{:>2}", khz.min(99)), 156, 43);
         }
-        skin.draw(f, "monoster", 29, 12, 27, 12, 212, 41); // mono: off
-        skin.draw(f, "monoster", 0, if playing { 0 } else { 12 }, 29, 12, 239, 41);
+        let stereo = info.map(|i| i.channels >= 2);
+        skin.draw(f, "monoster", 29, if stereo == Some(false) { 0 } else { 12 }, 27, 12, 212, 41);
+        skin.draw(f, "monoster", 0, if stereo == Some(true) { 0 } else { 12 }, 29, 12, 239, 41);
 
         // volume: the background follows the value (28 frames, 15 px apart)
-        let vf = (self.volume / 100.0 * 27.0).round() as i32;
+        let vf = (core.volume / 100.0 * 27.0).round() as i32;
         skin.draw(f, "volume", 0, vf * 15, 68, 13, 107, 57);
         let vt = if self.is_pressed(Ctrl::Volume) { 0 } else { 15 };
-        skin.draw(f, "volume", vt, 422, 14, 11, 107 + (self.volume / 100.0 * 54.0).round() as i32, 58);
+        skin.draw(f, "volume", vt, 422, 14, 11, 107 + (core.volume / 100.0 * 54.0).round() as i32, 58);
 
         // balance (falls back to the volume sheet, as the original did)
         let bal_sheet = if skin.sheet("balance").is_some() { "balance" } else { "volume" };
-        let bf = (self.balance.abs() / 100.0 * 27.0).round() as i32;
+        let bf = (core.balance.abs() / 100.0 * 27.0).round() as i32;
         skin.draw(f, bal_sheet, 9, bf * 15, 38, 13, 177, 57);
         let bt = if self.is_pressed(Ctrl::Balance) { 0 } else { 15 };
-        skin.draw(f, bal_sheet, bt, 422, 14, 11, 177 + ((self.balance + 100.0) / 200.0 * 24.0).round() as i32, 58);
+        skin.draw(f, bal_sheet, bt, 422, 14, 11, 177 + ((core.balance + 100.0) / 200.0 * 24.0).round() as i32, 58);
 
         // EQ / PL toggles
-        for (c, on, sx) in [(Ctrl::Eq, self.eq_on, 0), (Ctrl::Pl, self.pl_on, 23)] {
+        for (c, on, sx) in [(Ctrl::Eq, eq_open, 0), (Ctrl::Pl, pl_open, 23)] {
             let sx = sx + if self.is_pressed(c) { 46 } else { 0 };
             let dx = if c == Ctrl::Eq { 219 } else { 242 };
             skin.draw(f, "shufrep", sx, if on { 73 } else { 61 }, 23, 12, dx, 58);
@@ -359,8 +294,8 @@ impl MainWindow {
 
         // position bar: its thumb only while a song is loaded
         skin.draw(f, "posbar", 0, 0, 248, 10, 16, 72);
-        if playing {
-            let p = self.seek_preview.unwrap_or(self.pos) / self.len();
+        if let (true, Some(d)) = (playing, core.duration()) {
+            let p = (self.seek_preview.unwrap_or(core.position()) / d).clamp(0.0, 1.0);
             let st = if self.is_pressed(Ctrl::Seek) { 278 } else { 248 };
             skin.draw(f, "posbar", st, 0, 29, 10, 16 + (p * 219.0).round() as i32, 72);
         }
@@ -379,21 +314,23 @@ impl MainWindow {
         }
 
         // shuffle / repeat
-        for (c, on, sx, w, dx) in [(Ctrl::Shuffle, self.shuffle, 28, 47, 164), (Ctrl::Repeat, self.repeat, 0, 28, 210)] {
+        for (c, on, sx, w, dx) in [(Ctrl::Shuffle, core.shuffle, 28, 47, 164), (Ctrl::Repeat, core.repeat, 0, 28, 210)] {
             let sy = if on { 30 } else { 0 } + if self.is_pressed(c) { 15 } else { 0 };
             skin.draw(f, "shufrep", sx, sy, w, 15, dx, 89);
         }
     }
 
-    fn draw_time(&self, f: &mut Bitmap, skin: &Skin, now: Instant) {
-        if self.state == PlayState::Stopped {
+    fn draw_time(&self, f: &mut Bitmap, skin: &Skin, core: &Core, now: Instant) {
+        if core.state == PlayState::Stopped {
             return;
         }
         // paused: the time blinks
-        if self.state == PlayState::Paused && (now.duration_since(self.started).as_millis() / 500) % 2 == 1 {
+        if core.state == PlayState::Paused && (now.duration_since(self.started).as_millis() / 500) % 2 == 1 {
             return;
         }
-        let shown = if self.remaining { self.len() - self.pos } else { self.pos }.max(0.0) as u32;
+        let pos = core.position();
+        let remaining = self.remaining && core.duration().is_some();
+        let shown = if remaining { core.duration().unwrap_or(0.0) - pos } else { pos }.max(0.0) as u32;
         let (m, s) = ((shown / 60).min(99), shown % 60);
         let ex = skin.sheet("nums_ex").is_some();
         let sheet = if ex { "nums_ex" } else { "numbers" };
@@ -401,7 +338,7 @@ impl MainWindow {
         for (d, x) in digits.iter().zip([48, 60, 78, 90]) {
             skin.draw(f, sheet, *d as i32 * 9, 0, 9, 13, x, 26);
         }
-        if self.remaining {
+        if remaining {
             if ex {
                 skin.draw(f, sheet, 99, 0, 9, 13, 36, 26);
             } else {
@@ -410,25 +347,27 @@ impl MainWindow {
         }
     }
 
-    fn draw_marquee(&self, f: &mut Bitmap, skin: &Skin) {
+    fn draw_marquee(&self, f: &mut Bitmap, skin: &Skin, core: &Core) {
         const MX: i32 = 111;
         const MW: usize = 154;
         let text = match self.pressed {
-            Some(Ctrl::Volume) => format!("Volume: {}%", self.volume.round()),
-            Some(Ctrl::Balance) => match self.balance.round() as i32 {
+            Some(Ctrl::Volume) => format!("Volume: {}%", core.volume.round()),
+            Some(Ctrl::Balance) => match core.balance.round() as i32 {
                 0 => "Balance: Center".to_string(),
                 b if b < 0 => format!("Balance: {}% Left", -b),
                 b => format!("Balance: {b}% Right"),
             },
             Some(Ctrl::Seek) => {
-                let p = self.seek_preview.unwrap_or(self.pos);
-                let (a, l) = (p as u32, self.len() as u32);
-                format!("Seek to: {}:{:02}/{}:{:02} ({}%)", a / 60, a % 60, l / 60, l % 60, (p / self.len() * 100.0) as u32)
+                let p = self.seek_preview.unwrap_or(core.position());
+                let d = core.duration().unwrap_or(1.0).max(1.0);
+                let (a, l) = (p as u32, d as u32);
+                format!("Seek to: {}:{:02}/{}:{:02} ({}%)", a / 60, a % 60, l / 60, l % 60, (p / d * 100.0) as u32)
             }
             _ => String::new(),
         };
-        let scrolling = text.is_empty() && self.song_title().chars().count() * 5 > MW;
-        let text = if text.is_empty() { self.song_title() } else { text };
+        let title = Self::song_title(core);
+        let scrolling = text.is_empty() && title.chars().count() * 5 > MW;
+        let text = if text.is_empty() { title } else { text };
         if !scrolling {
             let mut strip = Bitmap::new(MW, 6);
             draw_text(&mut strip, skin, &text, 0, 0);
@@ -461,38 +400,33 @@ mod tests {
     }
 
     #[test]
-    fn click_play_then_stop() {
+    fn volume_drag_clamps() {
         let mut m = MainWindow::new();
-        m.mouse_down(45, 95);
-        assert_eq!(m.mouse_up(45, 95), Action::None);
-        assert_eq!(m.state, PlayState::Playing);
-        m.mouse_down(90, 95);
-        m.mouse_up(90, 95);
-        assert_eq!(m.state, PlayState::Stopped);
+        let mut c = Core::new();
+        m.mouse_down(&mut c, 110, 60);
+        assert_eq!(c.volume, 0.0);
+        m.mouse_move(&mut c, 400, 60);
+        assert_eq!(c.volume, 100.0);
+        m.mouse_up(&mut c, 400, 60);
     }
 
     #[test]
     fn release_outside_cancels() {
         let mut m = MainWindow::new();
-        m.mouse_down(45, 95);
-        m.mouse_up(200, 30);
-        assert_eq!(m.state, PlayState::Stopped);
-    }
-
-    #[test]
-    fn volume_drag_clamps() {
-        let mut m = MainWindow::new();
-        m.mouse_down(110, 60);
-        assert_eq!(m.volume, 0.0);
-        m.mouse_move(400, 60);
-        assert_eq!(m.volume, 100.0);
-        m.mouse_up(400, 60);
+        let mut c = Core::new();
+        m.mouse_down(&mut c, 166, 95);
+        m.mouse_up(&mut c, 20, 30);
+        assert!(!c.shuffle);
+        m.mouse_down(&mut c, 166, 95);
+        m.mouse_up(&mut c, 166, 95);
+        assert!(c.shuffle);
     }
 
     #[test]
     fn close_button() {
         let mut m = MainWindow::new();
-        m.mouse_down(267, 6);
-        assert_eq!(m.mouse_up(267, 6), Action::Close);
+        let mut c = Core::new();
+        m.mouse_down(&mut c, 267, 6);
+        assert_eq!(m.mouse_up(&mut c, 267, 6), Action::Close);
     }
 }

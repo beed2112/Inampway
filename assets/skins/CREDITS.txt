@@ -1,4 +1,5 @@
 Classic.wsz
-  From Soranix's skins folder. MIT License:
+  From Soranix's skins folder, MIT License:
   Copyright (c) 2025 Ted Steen
   Copyright (c) 2026 fdeox
+  Modified for pmAniW-rs: the title bar's letters rearranged to read PMANIW.

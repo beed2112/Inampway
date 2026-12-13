@@ -1,17 +1,25 @@
 //! pmAniW-rs: a native Linux player in the classic 2.x style.
 //!
 //! Usage:
-//!   pmaniw [SKIN.wsz] [--scale N]          open the main window (default scale 2)
+//!   pmaniw [SKIN.wsz] [FILES/FOLDERS...] [--scale N]   open the player (default scale 2)
 //!   pmaniw [SKIN.wsz] --screenshot OUT.png render one frame without a display and exit
 //!
-//! Keys: z prev, x play, c pause, v stop, b next, ←/→ seek 5 s, ↑/↓ volume, Ctrl+D double size.
-//! Drop a .wsz on the window to wear it.
+//! Keys: z prev, x play, c pause, v stop, b next, l open files, Shift+L open folder,
+//! ←/→ seek 5 s, ↑/↓ volume, s shuffle, r repeat, Ctrl+D double size.
+//! Drop a .wsz on the window to wear it, or music to play it.
 
+mod audio;
+mod core;
+mod dialogs;
+mod eq;
 mod gfx;
+mod http_source;
 mod main_window;
 mod skin;
 
 use anyhow::{anyhow, Result};
+use crate::core::{expand_paths, Core, Entry};
+use dialogs::{Kind, Pick};
 use gfx::Bitmap;
 use main_window::{Action, MainWindow, H, W};
 use skin::Skin;
@@ -35,12 +43,15 @@ struct Gfx {
 struct App {
     base_scale: u32,
     skin: Skin,
+    core: Core,
     ui: MainWindow,
+    dialog: Option<std::sync::mpsc::Receiver<Pick>>,
     frame: Bitmap,
     gfx: Option<Gfx>,
     cursor: (i32, i32),
     mods: ModifiersState,
     last_tick: Instant,
+    last_drop: Instant,
 }
 
 impl App {
@@ -68,7 +79,7 @@ impl App {
 
     fn present(&mut self) -> Result<()> {
         let now = Instant::now();
-        self.ui.draw(&mut self.frame, &self.skin, now);
+        self.ui.draw(&mut self.frame, &self.skin, &self.core, false, false, now);
         let s = self.scale() as usize;
         let Some(g) = &mut self.gfx else { return Ok(()) };
         let size = g.window.inner_size();
@@ -111,30 +122,77 @@ impl App {
                 self.ui.double = !self.ui.double;
                 self.apply_scale();
             }
+            Action::OpenFiles => self.open_dialog(Kind::PlayFiles),
+            Action::ToggleEqWindow | Action::TogglePlWindow | Action::Menu | Action::Shade => {}
+        }
+    }
+
+    fn open_dialog(&mut self, k: Kind) {
+        if self.dialog.is_none() {
+            self.dialog = Some(dialogs::open(k));
+        }
+    }
+
+    fn play_paths(&mut self, paths: &[PathBuf], replace: bool) {
+        let files: Vec<Entry> = expand_paths(paths).into_iter().map(Entry::file).collect();
+        if files.is_empty() {
+            return;
+        }
+        if replace {
+            self.core.set_playlist(files, true);
+        } else {
+            self.core.add(files);
+        }
+        self.ui.reset_marquee();
+        self.redraw();
+    }
+
+    fn handle_pick(&mut self, p: Pick) {
+        match p {
+            Pick::Play(paths) => self.play_paths(&paths, true),
+            Pick::Add(paths) => self.play_paths(&paths, false),
+            Pick::Skin(path) => self.load_skin(&path),
+        }
+    }
+
+    fn load_skin(&mut self, path: &std::path::Path) {
+        match Skin::load(path) {
+            Ok(sk) => {
+                self.skin = sk;
+                self.redraw();
+            }
+            Err(e) => eprintln!("skin {}: {e:#}", path.display()),
         }
     }
 
     fn key(&mut self, key: &Key) {
         let ctrl = self.mods.control_key();
+        let shift = self.mods.shift_key();
         match key {
-            Key::Character(c) => match c.as_str() {
-                "d" | "D" if ctrl => {
+            Key::Character(c) => match c.to_lowercase().as_str() {
+                "d" if ctrl => {
                     self.ui.double = !self.ui.double;
                     self.apply_scale();
                 }
-                "z" | "Z" => self.ui.prev(),
-                "x" | "X" => self.ui.play(),
-                "c" | "C" => self.ui.pause(),
-                "v" | "V" => self.ui.stop(),
-                "b" | "B" => self.ui.next(),
+                "z" => self.core.prev(),
+                "x" => self.core.play(),
+                "c" => self.core.pause(),
+                "v" => self.core.stop(),
+                "b" => self.core.next(),
+                "l" if shift => self.open_dialog(Kind::PlayFolder),
+                "l" => self.open_dialog(Kind::PlayFiles),
+                "s" => self.core.shuffle = !self.core.shuffle,
+                "r" => self.core.repeat = !self.core.repeat,
                 _ => return,
             },
-            Key::Named(NamedKey::ArrowLeft) => self.ui.seek_by(-5.0),
-            Key::Named(NamedKey::ArrowRight) => self.ui.seek_by(5.0),
-            Key::Named(NamedKey::ArrowUp) => self.ui.volume_by(2.0),
-            Key::Named(NamedKey::ArrowDown) => self.ui.volume_by(-2.0),
+            Key::Named(NamedKey::ArrowLeft) => self.core.seek_by(-5.0),
+            Key::Named(NamedKey::ArrowRight) => self.core.seek_by(5.0),
+            Key::Named(NamedKey::ArrowUp) => self.core.set_volume(self.core.volume + 2.0),
+            Key::Named(NamedKey::ArrowDown) => self.core.set_volume(self.core.volume - 2.0),
+            Key::Named(NamedKey::Space) => self.core.pause(),
             _ => return,
         }
+        self.ui.reset_marquee();
         self.redraw();
     }
 }
@@ -173,15 +231,15 @@ impl ApplicationHandler for App {
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = (position.x as i32 / s, position.y as i32 / s);
-                if self.ui.mouse_move(self.cursor.0, self.cursor.1) {
+                if self.ui.mouse_move(&mut self.core, self.cursor.0, self.cursor.1) {
                     self.redraw();
                 }
             }
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
                 let (x, y) = self.cursor;
                 let a = match state {
-                    ElementState::Pressed => self.ui.mouse_down(x, y),
-                    ElementState::Released => self.ui.mouse_up(x, y),
+                    ElementState::Pressed => self.ui.mouse_down(&mut self.core, x, y),
+                    ElementState::Released => self.ui.mouse_up(&mut self.core, x, y),
                 };
                 self.handle_action(a, el);
                 self.redraw();
@@ -191,30 +249,45 @@ impl ApplicationHandler for App {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y as f64,
                     winit::event::MouseScrollDelta::PixelDelta(p) => p.y.signum(),
                 };
-                self.ui.volume_by(d * 2.0);
+                self.core.set_volume(self.core.volume + d * 2.0);
                 self.redraw();
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 self.key(&event.logical_key);
             }
-            WindowEvent::DroppedFile(path) => match Skin::load(&path) {
-                Ok(sk) => {
-                    eprintln!("skin: {}", sk.name);
-                    self.skin = sk;
-                    self.redraw();
+            // a skin is worn; music replaces the playlist (several files dropped at once arrive
+            // one by one: the first replaces, the rest are added)
+            WindowEvent::DroppedFile(path) => {
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wsz") || e.eq_ignore_ascii_case("zip")) {
+                    self.load_skin(&path);
+                } else {
+                    let now = Instant::now();
+                    let replace = now.duration_since(self.last_drop).as_millis() > 500;
+                    self.last_drop = now;
+                    self.play_paths(&[path], replace);
                 }
-                Err(e) => eprintln!("skin {}: {e:#}", path.display()),
-            },
+            }
             _ => {}
         }
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
-        let dt = now.duration_since(self.last_tick).as_secs_f64();
-        if dt >= 0.05 {
+        if let Some(rx) = &self.dialog {
+            match rx.try_recv() {
+                Ok(p) => {
+                    self.dialog = None;
+                    self.handle_pick(p);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.dialog = None,
+                Err(_) => {}
+            }
+        }
+        if now.duration_since(self.last_tick).as_millis() >= 50 {
             self.last_tick = now;
-            if self.ui.tick(dt, now) {
+            let moved = self.ui.tick(now);
+            let changed = self.core.poll();
+            if moved || changed || self.core.state != core::PlayState::Stopped {
                 self.redraw();
             }
         }
@@ -224,6 +297,7 @@ impl ApplicationHandler for App {
 
 fn main() -> Result<()> {
     let mut skin_path: Option<PathBuf> = None;
+    let mut music: Vec<PathBuf> = Vec::new();
     let mut screenshot: Option<PathBuf> = None;
     let mut scale = 2u32;
     let mut args = std::env::args().skip(1);
@@ -232,10 +306,17 @@ fn main() -> Result<()> {
             "--scale" => scale = args.next().and_then(|v| v.parse().ok()).filter(|&v| (1..=8).contains(&v)).unwrap_or(2),
             "--screenshot" => screenshot = args.next().map(PathBuf::from),
             "-h" | "--help" => {
-                println!("usage: pmaniw [SKIN.wsz] [--scale N] [--screenshot OUT.png]");
+                println!("usage: pmaniw [SKIN.wsz] [MUSIC FILES OR FOLDERS...] [--scale N] [--screenshot OUT.png]");
                 return Ok(());
             }
-            _ => skin_path = Some(PathBuf::from(a)),
+            _ => {
+                let p = PathBuf::from(a);
+                if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wsz")) {
+                    skin_path = Some(p);
+                } else {
+                    music.push(p);
+                }
+            }
         }
     }
     let skin = match &skin_path {
@@ -244,12 +325,21 @@ fn main() -> Result<()> {
     };
 
     if let Some(out) = screenshot {
-        // headless: a "playing" frame, scaled, for checking the renderer against references
-        let mut ui = MainWindow::new();
-        ui.play();
-        ui.pos = 83.0;
+        // headless: one frame, scaled, for checking the renderer against references
+        let ui = MainWindow::new();
+        let mut core = Core::new();
+        let files: Vec<Entry> = expand_paths(&music).into_iter().map(Entry::file).collect();
+        if !files.is_empty() {
+            core.set_playlist(files, true);
+            core.engine.set_paused(true);
+            let t = Instant::now();
+            while core.info.is_none() && t.elapsed() < Duration::from_secs(5) {
+                core.poll();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         let mut frame = Bitmap::new(W, H);
-        ui.draw(&mut frame, &skin, Instant::now());
+        ui.draw(&mut frame, &skin, &core, false, false, Instant::now());
         let img = image::imageops::resize(&frame.to_rgba(), (W as u32) * scale, (H as u32) * scale, image::imageops::FilterType::Nearest);
         img.save(&out)?;
         println!("wrote {}", out.display());
@@ -266,10 +356,18 @@ fn main() -> Result<()> {
     #[cfg(not(target_os = "linux"))]
     let event_loop = EventLoop::new()?;
 
+    let mut core = Core::new();
+    let files: Vec<Entry> = expand_paths(&music).into_iter().map(Entry::file).collect();
+    if !files.is_empty() {
+        core.set_playlist(files, true);
+    }
     let mut app = App {
         base_scale: scale,
         skin,
+        core,
         ui: MainWindow::new(),
+        dialog: None,
+        last_drop: Instant::now() - Duration::from_secs(10),
         frame: Bitmap::new(W, H),
         gfx: None,
         cursor: (0, 0),
