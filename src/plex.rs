@@ -1,7 +1,7 @@
 //! Plex Media Server: settings, the few library calls the player needs, and a worker thread so
 //! the windows never wait on the network.
 //!
-//! Settings come from the environment (PLEX_URL, PLEX_TOKEN) or ~/.config/pmaniw/plex.env.
+//! Settings come from the environment (PLEX_URL, PLEX_TOKEN) or ~/.config/inampway/plex.env.
 
 use crate::audio::Source;
 use crate::core::Entry;
@@ -21,7 +21,13 @@ pub fn config_path() -> std::path::PathBuf {
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
         .unwrap_or_default();
-    base.join("pmaniw").join("plex.env")
+    let dir = base.join("inampway");
+    // settings from before the rename (pmaniw) move over once
+    let old = base.join("pmaniw");
+    if !dir.exists() && old.is_dir() {
+        let _ = std::fs::rename(&old, &dir);
+    }
+    dir.join("plex.env")
 }
 
 impl Config {

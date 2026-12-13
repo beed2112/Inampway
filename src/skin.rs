@@ -262,11 +262,11 @@ mod tests {
 
 #[cfg(test)]
 mod dump {
-    /// PMANIW_DUMP=dir cargo test dump_sheets -- --ignored : writes every sheet of the bundled skin as PNG
+    /// INAMPWAY_DUMP=dir cargo test dump_sheets -- --ignored : writes every sheet of the bundled skin as PNG
     #[test]
     #[ignore]
     fn dump_sheets() {
-        let dir = std::env::var("PMANIW_DUMP").unwrap();
+        let dir = std::env::var("INAMPWAY_DUMP").unwrap();
         let s = super::Skin::default_skin().unwrap();
         for (n, b) in &s.sheets {
             b.to_rgba().save(format!("{dir}/{n}.png")).unwrap();

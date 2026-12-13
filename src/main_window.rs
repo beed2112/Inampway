@@ -153,7 +153,7 @@ impl MainWindow {
         if let Some((n, _)) = &core.notice {
             return n.clone();
         }
-        let Some(e) = core.current() else { return "pmAniW".to_string() };
+        let Some(e) = core.current() else { return "Inampway".to_string() };
         match core.duration() {
             Some(d) => {
                 let s = d.round() as u32;

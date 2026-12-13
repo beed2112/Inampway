@@ -1,12 +1,12 @@
 [package]
-name = "pmaniw-rs"
+name = "inampway"
 version = "0.1.0"
 edition = "2021"
 description = "A native Linux music player in the classic 2.x style: skinned with .wsz skins, local files and Plex"
 publish = false
 
 [[bin]]
-name = "pmaniw"
+name = "inampway"
 path = "src/main.rs"
 
 [dependencies]
@@ -28,9 +28,9 @@ lto = "thin"
 strip = true
 
 [package.metadata.deb]
-name = "pmaniw"
-maintainer = "pmAniW-rs contributors"
-copyright = "pmAniW-rs contributors; bundled Classic skin MIT (see assets/skins/CREDITS.txt)"
+name = "inampway"
+maintainer = "Inampway contributors"
+copyright = "Inampway contributors; bundled Classic skin MIT (see assets/skins/CREDITS.txt)"
 extended-description = """A native music player in the classic 2.x style: wears .wsz skins pixel for \
 pixel, plays local music files and streams from a Plex Media Server. Docking main, equalizer, \
 playlist and library windows, spectrum visualizer, media keys (MPRIS)."""
@@ -38,11 +38,11 @@ section = "sound"
 priority = "optional"
 depends = "$auto, zenity | kdialog, fontconfig"
 assets = [
-    ["target/release/pmaniw", "usr/bin/", "755"],
-    ["packaging/pmaniw.desktop", "usr/share/applications/", "644"],
-    ["packaging/pmaniw.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
-    ["packaging/pmaniw-128.png", "usr/share/icons/hicolor/128x128/apps/pmaniw.png", "644"],
-    ["packaging/pmaniw-48.png", "usr/share/icons/hicolor/48x48/apps/pmaniw.png", "644"],
-    ["assets/skins/CREDITS.txt", "usr/share/doc/pmaniw/SKIN-CREDITS", "644"],
-    ["README.md", "usr/share/doc/pmaniw/README.md", "644"],
+    ["target/release/inampway", "usr/bin/", "755"],
+    ["packaging/inampway.desktop", "usr/share/applications/", "644"],
+    ["packaging/inampway.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["packaging/inampway-128.png", "usr/share/icons/hicolor/128x128/apps/inampway.png", "644"],
+    ["packaging/inampway-48.png", "usr/share/icons/hicolor/48x48/apps/inampway.png", "644"],
+    ["assets/skins/CREDITS.txt", "usr/share/doc/inampway/SKIN-CREDITS", "644"],
+    ["README.md", "usr/share/doc/inampway/README.md", "644"],
 ]

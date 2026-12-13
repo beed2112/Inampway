@@ -1,5 +1,5 @@
 //! What the player remembers between runs: settings and window places in
-//! ~/.config/pmaniw/state, the playlist in ~/.config/pmaniw/playlist.tsv (private to the user:
+//! ~/.config/inampway/state, the playlist in ~/.config/inampway/playlist.tsv (private to the user:
 //! Plex song addresses carry the token).
 
 use crate::audio::Source;
@@ -40,7 +40,7 @@ impl State {
         std::fs::create_dir_all(dir())?;
         let mut keys: Vec<_> = self.0.keys().collect();
         keys.sort();
-        let mut out = String::from("# pmAniW-rs state, written on exit\n");
+        let mut out = String::from("# Inampway state, written on exit\n");
         for k in keys {
             out.push_str(&format!("{k}={}\n", self.0[k]));
         }

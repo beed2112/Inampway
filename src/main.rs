@@ -1,8 +1,8 @@
-//! pmAniW-rs: a native Linux player in the classic 2.x style.
+//! Inampway: a native Linux player in the classic 2.x style.
 //!
 //! Usage:
-//!   pmaniw [SKIN.wsz] [FILES/FOLDERS...] [--scale N]   open the player (default scale 2)
-//!   pmaniw [SKIN.wsz] [FILES...] --screenshot OUT.png   render the windows without a display
+//!   inampway [SKIN.wsz] [FILES/FOLDERS...] [--scale N]   open the player (default scale 2)
+//!   inampway [SKIN.wsz] [FILES...] --screenshot OUT.png   render the windows without a display
 //!
 //! Keys: z prev, x play, c pause, v stop, b next, l open files, Shift+L open folder,
 //! ←/→ seek 5 s, ↑/↓ volume, s shuffle, r repeat, Ctrl+D double size, Alt+G equalizer,
@@ -579,10 +579,10 @@ impl App {
         use winit::platform::x11::{WindowAttributesExtX11, WindowType};
         let (w, h) = self.phys_size(k);
         let title = match k {
-            Kind::Main => "pmAniW-rs",
-            Kind::Eq => "pmAniW-rs Equalizer",
-            Kind::Pl => "pmAniW-rs Playlist",
-            Kind::Lib => "pmAniW-rs Plex Library",
+            Kind::Main => "Inampway",
+            Kind::Eq => "Inampway Equalizer",
+            Kind::Pl => "Inampway Playlist",
+            Kind::Lib => "Inampway Plex Library",
         };
         let mut attrs = Window::default_attributes()
             .with_title(title)
@@ -591,7 +591,7 @@ impl App {
             .with_visible(visible)
             .with_position(PhysicalPosition::new(pos.0, pos.1))
             .with_inner_size(PhysicalSize::new(w as u32, h as u32));
-        if let Ok(img) = image::load_from_memory(include_bytes!("../packaging/pmaniw-48.png")) {
+        if let Ok(img) = image::load_from_memory(include_bytes!("../packaging/inampway-48.png")) {
             let img = img.to_rgba8();
             let (iw, ih) = img.dimensions();
             attrs = attrs.with_window_icon(winit::window::Icon::from_rgba(img.into_raw(), iw, ih).ok());
@@ -767,7 +767,7 @@ impl ApplicationHandler for App {
             }
             // (keys already held when a window gains focus arrive as synthetic presses: not typed)
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
-                if std::env::var_os("PMANIW_DEBUG").is_some() {
+                if std::env::var_os("INAMPWAY_DEBUG").is_some() {
                     eprintln!("key {k:?}: {:?} text={:?} mods={:?}", event.logical_key, event.text, self.mods);
                 }
                 self.key(k, &event.logical_key);
@@ -906,7 +906,7 @@ fn main() -> Result<()> {
             "--screenshot" => shot = args.next().map(PathBuf::from),
             "--library" => library = true,
             "-h" | "--help" => {
-                println!("usage: pmaniw [SKIN.wsz] [MUSIC FILES OR FOLDERS...] [--scale N] [--library] [--screenshot OUT.png]");
+                println!("usage: inampway [SKIN.wsz] [MUSIC FILES OR FOLDERS...] [--scale N] [--library] [--screenshot OUT.png]");
                 return Ok(());
             }
             _ => {

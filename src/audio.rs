@@ -613,7 +613,7 @@ mod tests {
             let s = ((i as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin() * 12000.0) as i16;
             wav.extend_from_slice(&s.to_le_bytes());
         }
-        let dir = std::env::temp_dir().join(format!("pmaniw-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("inampway-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("tone.wav");
         std::fs::write(&p, &wav).unwrap();

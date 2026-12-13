@@ -1,8 +1,8 @@
-# pmAniW-rs
+# Inampway
 
 A native Linux music player in the classic 2.x style, written in Rust. It wears classic `.wsz` skins pixel for pixel, plays your music files, and streams from your Plex server.
 
-![Main, equalizer and playlist windows with the bundled Classic skin](docs/pmaniw.png)
+![Main, equalizer and playlist windows with the bundled Classic skin](docs/inampway.png)
 
 - **Skins:** any classic `.wsz` skin, drawn from its own sprite sheets at the original positions and scaled up in whole steps (2× by default), so it stays crisp. Thousands of skins are at the Winamp Skin Museum (https://skins.webamp.org/).
 - **Windows:** main, equalizer, playlist and Plex library. They snap to each other and to the screen edges, and the main window pulls its docked stack along. Windowshade mode (double-click the title bar). Double size (Ctrl+D).
@@ -18,8 +18,8 @@ A native Linux music player in the classic 2.x style, written in Rust. It wears 
 ## 1. Clone
 
 ```bash
-git clone http://freewill:8080/root/pmAniW.git
-cd pmAniW
+git clone http://freewill:8080/root/Inampway.git
+cd Inampway
 ```
 
 ## 2. Install
@@ -44,22 +44,22 @@ cd pmAniW
 
 ```bash
 cargo install cargo-deb                 # once
-cargo deb                               # builds and packages: target/debian/pmaniw_<version>_amd64.deb
-sudo apt install ./target/debian/pmaniw_*_amd64.deb
+cargo deb                               # builds and packages: target/debian/inampway_<version>_amd64.deb
+sudo apt install ./target/debian/inampway_*_amd64.deb
 ```
 
-This puts `pmaniw` in `/usr/bin` and **pmAniW** in your app menu (Audio/Video).
+This puts `inampway` in `/usr/bin` and **Inampway** in your app menu (Audio/Video).
 
 The package needs the same or a newer C library as the machine it was built on, so build it on the oldest system you want it to install on.
 
 **Update** after pulling new code: `git pull`, then run `cargo deb` and the `apt install` line again.
-**Remove:** `sudo apt remove pmaniw`. Your settings in `~/.config/pmaniw` are kept.
+**Remove:** `sudo apt remove inampway`. Your settings in `~/.config/inampway` are kept.
 
 ### Or run it without installing
 
 ```bash
 cargo build --release
-./target/release/pmaniw
+./target/release/inampway
 ```
 
 `cargo test` runs the tests.
@@ -70,15 +70,15 @@ Local music works without any setup. To play from a Plex Media Server, the playe
 
 **1. Find your token.** Sign in to Plex Web (https://app.plex.tv, or `http://<server>:32400/web`), open any song or album, and choose **⋯ → Get Info → View XML**. A new tab opens; its address ends in `X-Plex-Token=xxxxxxxxxxxx`. That value is your token.
 
-**2. Save the address and token** in `~/.config/pmaniw/plex.env`, readable only by you:
+**2. Save the address and token** in `~/.config/inampway/plex.env`, readable only by you:
 
 ```bash
-mkdir -p ~/.config/pmaniw
-cat > ~/.config/pmaniw/plex.env <<'EOF'
+mkdir -p ~/.config/inampway
+cat > ~/.config/inampway/plex.env <<'EOF'
 PLEX_URL=http://your-server:32400
 PLEX_TOKEN=your-token
 EOF
-chmod 600 ~/.config/pmaniw/plex.env
+chmod 600 ~/.config/inampway/plex.env
 ```
 
 `PLEX_URL` is the address you'd use for Plex Web, without `/web`: a host name or IP address and port 32400, or `https://...` for a secure connection. You can also set `PLEX_URL` and `PLEX_TOKEN` as environment variables; they win over the file.
@@ -91,18 +91,18 @@ Keep the token private: it gives full access to your Plex account.
 
 ### First start
 
-Run `pmaniw`, or pick **pmAniW** from the app menu. The main window opens with the equalizer and playlist docked under it. From then on it starts with the playlist, settings and window places you had when you closed it.
+Run `inampway`, or pick **Inampway** from the app menu. The main window opens with the equalizer and playlist docked under it. From then on it starts with the playlist, settings and window places you had when you closed it.
 
 ### Playing your music files
 
 - Click **Eject** (or press `l`) to open files, or press **Shift+L** to open a folder (subfolders are included).
 - Or drop files or folders on a window: on the main window they replace the playlist, on the playlist they're added.
-- Or name them when starting: `pmaniw ~/Music/Album song.flac playlist.m3u`.
+- Or name them when starting: `inampway ~/Music/Album song.flac playlist.m3u`.
 - In the playlist, **ADD** adds files or a folder, **REM** removes, **SEL** selects, **MISC → SORT LIST** sorts, **LIST** starts a new list or loads and saves `.m3u` playlists. Press and drag up to pick from these menus, as in the original.
 
 ### Playing from Plex
 
-Open the library with **Alt+L**, by clicking the logo at the bottom right of the main window, or start with `pmaniw --library`.
+Open the library with **Alt+L**, by clicking the logo at the bottom right of the main window, or start with `inampway --library`.
 
 | In the library | |
 |---|---|
@@ -119,14 +119,14 @@ Plex songs and local files can share one playlist, and it is saved with your set
 - Drag a window by its title bar. Windows snap to each other and to the screen edges; dragging the main window moves the windows docked to it.
 - **EQ** and **PL** on the main window (or Alt+G, Alt+E) show and hide the equalizer and playlist.
 - Double-click the main title bar for **windowshade**, a thin bar with mini controls.
-- **Ctrl+D**, or the D in the strip on the left of the main window, doubles the size. `pmaniw --scale 3` starts at another size (1 to 8).
+- **Ctrl+D**, or the D in the strip on the left of the main window, doubles the size. `inampway --scale 3` starts at another size (1 to 8).
 - Drag the bottom-right corner of the playlist or library to resize it.
 - Click the time to show the time left. Click the visualizer to switch between spectrum, oscilloscope and off.
 - **Equalizer:** ON turns it on, PRESETS steps through the presets, the sliders set the preamp and the 10 bands.
 
 ### Skins
 
-Drop a `.wsz` file on any window, use the options button (top left of the main window), or start with `pmaniw skin.wsz`. The skin you wear is remembered. Thousands are at the Winamp Skin Museum (https://skins.webamp.org/).
+Drop a `.wsz` file on any window, use the options button (top left of the main window), or start with `inampway skin.wsz`. The skin you wear is remembered. Thousands are at the Winamp Skin Museum (https://skins.webamp.org/).
 
 ### Keys
 
@@ -147,21 +147,21 @@ Media keys and the desktop's media controls work too.
 ### Command line
 
 ```bash
-pmaniw                              # last time's playlist and settings
-pmaniw ~/Music/Album  song.flac     # play these (folders are searched)
-pmaniw skin.wsz                     # wear a skin
-pmaniw --library                    # open the Plex library too
-pmaniw --scale 3                    # 1 to 8
-pmaniw --screenshot out.png         # render the windows without a display
+inampway                              # last time's playlist and settings
+inampway ~/Music/Album  song.flac     # play these (folders are searched)
+inampway skin.wsz                     # wear a skin
+inampway --library                    # open the Plex library too
+inampway --scale 3                    # 1 to 8
+inampway --screenshot out.png         # render the windows without a display
 ```
 
 ## Files
 
 | | |
 |---|---|
-| `~/.config/pmaniw/plex.env` | Plex address and token |
-| `~/.config/pmaniw/state` | settings and window places |
-| `~/.config/pmaniw/playlist.tsv` | the playlist (private: Plex addresses carry the token) |
+| `~/.config/inampway/plex.env` | Plex address and token |
+| `~/.config/inampway/state` | settings and window places |
+| `~/.config/inampway/playlist.tsv` | the playlist (private: Plex addresses carry the token) |
 
 ## Credits
 

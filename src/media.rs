@@ -23,7 +23,7 @@ pub enum Request {
 impl Media {
     pub fn new() -> Media {
         let (tx, rx) = channel();
-        let cfg = PlatformConfig { dbus_name: "pmaniw", display_name: "pmAniW", hwnd: None };
+        let cfg = PlatformConfig { dbus_name: "inampway", display_name: "Inampway", hwnd: None };
         let controls = MediaControls::new(cfg).ok().and_then(|mut c| {
             c.attach(move |e| {
                 let _ = tx.send(e);
