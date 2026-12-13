@@ -165,4 +165,4 @@ pmaniw --screenshot out.png         # render the windows without a display
 
 ## Credits
 
-The bundled `Classic.wsz` skin is MIT licensed, from Soranix, with its title lettering changed to read PMANIW: see `assets/skins/CREDITS.txt`. The app icon is original. Not affiliated with Winamp, Nullsoft or Plex.
+The bundled `Classic.wsz` skin is MIT licensed, from Soranix, with its title bars changed to read INAMPWAY: see `assets/skins/CREDITS.txt`. The app icon is original. Not affiliated with Winamp, Nullsoft or Plex.
