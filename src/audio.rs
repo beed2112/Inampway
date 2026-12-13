@@ -379,14 +379,7 @@ fn callback(sh: Arc<Shared>, mut cons: HeapCons<f32>) -> impl FnMut(&mut [f32], 
         if let Ok(mut eq) = sh.eq.try_lock() {
             eq.process(played);
         }
-        let v = f32::from_bits(sh.volume.load(Relaxed));
-        let b = f32::from_bits(sh.balance.load(Relaxed));
-        let g = v * v; // closer to how loud it sounds
-        let (gl, gr) = (g * (1.0 - b.max(0.0)), g * (1.0 + b.min(0.0)));
-        for f in played.chunks_exact_mut(2) {
-            f[0] *= gl;
-            f[1] *= gr;
-        }
+        // the visualizer sees the music before the volume, as the original's did
         if let Ok(mut sc) = sh.scope.try_lock() {
             let m = n / 2;
             let keep = SCOPE_LEN.saturating_sub(m);
@@ -395,6 +388,14 @@ fn callback(sh: Arc<Shared>, mut cons: HeapCons<f32>) -> impl FnMut(&mut [f32], 
             for (i, f) in played.chunks_exact(2).skip(start).enumerate() {
                 sc[keep + i] = (f[0] + f[1]) * 0.5;
             }
+        }
+        let v = f32::from_bits(sh.volume.load(Relaxed));
+        let b = f32::from_bits(sh.balance.load(Relaxed));
+        let g = v * v; // closer to how loud it sounds
+        let (gl, gr) = (g * (1.0 - b.max(0.0)), g * (1.0 + b.min(0.0)));
+        for f in played.chunks_exact_mut(2) {
+            f[0] *= gl;
+            f[1] *= gr;
         }
     }
 }

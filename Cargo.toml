@@ -21,7 +21,28 @@ ringbuf = "0.4"
 ureq = { version = "2", features = ["json"] }
 fontdue = "0.9"
 serde_json = "1"
+souvlaki = "0.8"
 
 [profile.release]
 lto = "thin"
 strip = true
+
+[package.metadata.deb]
+name = "pmaniw"
+maintainer = "pmAniW-rs contributors"
+copyright = "pmAniW-rs contributors; bundled Classic skin MIT (see assets/skins/CREDITS.txt)"
+extended-description = """A native music player in the classic 2.x style: wears .wsz skins pixel for \
+pixel, plays local music files and streams from a Plex Media Server. Docking main, equalizer, \
+playlist and library windows, spectrum visualizer, media keys (MPRIS)."""
+section = "sound"
+priority = "optional"
+depends = "$auto, zenity | kdialog, fontconfig"
+assets = [
+    ["target/release/pmaniw", "usr/bin/", "755"],
+    ["packaging/pmaniw.desktop", "usr/share/applications/", "644"],
+    ["packaging/pmaniw.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["packaging/pmaniw-128.png", "usr/share/icons/hicolor/128x128/apps/pmaniw.png", "644"],
+    ["packaging/pmaniw-48.png", "usr/share/icons/hicolor/48x48/apps/pmaniw.png", "644"],
+    ["assets/skins/CREDITS.txt", "usr/share/doc/pmaniw/SKIN-CREDITS", "644"],
+    ["README.md", "usr/share/doc/pmaniw/README.md", "644"],
+]

@@ -19,9 +19,12 @@ mod gfx;
 mod http_source;
 mod lib_window;
 mod main_window;
+mod media;
 mod pl_window;
 mod plex;
 mod skin;
+mod state;
+mod vis;
 
 use crate::core::{expand_paths, Core, Entry, PlayState};
 use anyhow::{anyhow, Result};
@@ -92,6 +95,9 @@ struct App {
     lib_open: bool,
     last_cur: usize,
     last_sec: u64,
+    skin_path: Option<PathBuf>,
+    saved: state::State,
+    media: Option<media::Media>,
 }
 
 const SNAP: i32 = 10;
@@ -103,7 +109,7 @@ impl App {
 
     fn unscaled(&self, k: Kind) -> (usize, usize) {
         match k {
-            Kind::Main => (main_window::W, main_window::H),
+            Kind::Main => (main_window::W, if self.main_ui.shade { 14 } else { main_window::H }),
             Kind::Eq => (eq_window::W, eq_window::H),
             Kind::Pl => self.pl_ui.size(),
             Kind::Lib => self.lib_ui.size(),
@@ -375,6 +381,7 @@ impl App {
         match Skin::load(path) {
             Ok(sk) => {
                 self.skin = sk;
+                self.skin_path = Some(path.to_path_buf());
                 self.redraw_all();
             }
             Err(e) => self.notice(format!("Skin error: {e:#}")),
@@ -398,7 +405,10 @@ impl App {
             Action::ToggleEqWindow => self.set_visible(Kind::Eq, !self.eq_open),
             Action::TogglePlWindow => self.set_visible(Kind::Pl, !self.pl_open),
             Action::Menu => self.open_dialog(DlgKind::Skin),
-            Action::Shade => {}
+            Action::Shade => {
+                self.main_ui.shade = !self.main_ui.shade;
+                self.resize_window(Kind::Main);
+            }
             Action::ToggleLibrary => self.set_visible(Kind::Lib, !self.lib_open),
         }
     }
@@ -477,6 +487,94 @@ impl App {
         self.redraw_all();
     }
 
+    fn save_state(&self) {
+        let mut st = state::State::default();
+        let c = &self.core;
+        st.set("volume", c.volume);
+        st.set("balance", c.balance);
+        st.set("shuffle", c.shuffle);
+        st.set("repeat", c.repeat);
+        st.set("eq_on", c.eq_on);
+        st.set("eq_auto", c.eq_auto);
+        st.set("eq_pre", c.eq_pre);
+        st.set("eq_bands", c.eq_bands.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(","));
+        st.set("cur", c.cur);
+        st.set("double", self.main_ui.double);
+        st.set("shade", self.main_ui.shade);
+        st.set("remaining", self.main_ui.remaining);
+        st.set("vis", format!("{:?}", self.main_ui.vis.mode));
+        st.set("eq_open", self.eq_open);
+        st.set("pl_open", self.pl_open);
+        st.set("lib_open", self.lib_open);
+        st.set("pl_units", format!("{},{}", self.pl_ui.units.0, self.pl_ui.units.1));
+        st.set("lib_units", format!("{},{}", self.lib_ui.units.0, self.lib_ui.units.1));
+        for w in &self.wins {
+            st.set(&format!("pos_{:?}", w.kind).to_lowercase(), format!("{},{}", w.pos.0, w.pos.1));
+        }
+        if let Some(p) = &self.skin_path {
+            st.set("skin", p.display());
+        }
+        if let Err(e) = st.save().and_then(|_| state::save_playlist(&c.playlist)) {
+            eprintln!("could not save settings: {e}");
+        }
+    }
+
+    /// The settings saved last time (the command line wins over them).
+    fn restore(&mut self, music_given: bool, skin_given: bool) {
+        let st = std::mem::take(&mut self.saved);
+        let c = &mut self.core;
+        if let Some(v) = st.get("volume") {
+            c.volume = v;
+        }
+        if let Some(v) = st.get("balance") {
+            c.balance = v;
+        }
+        c.shuffle = st.get("shuffle").unwrap_or(false);
+        c.repeat = st.get("repeat").unwrap_or(false);
+        c.eq_on = st.get("eq_on").unwrap_or(false);
+        c.eq_auto = st.get("eq_auto").unwrap_or(false);
+        c.eq_pre = st.get("eq_pre").unwrap_or(0.0);
+        if let Some(b) = st.list("eq_bands").filter(|b| b.len() == 10) {
+            c.eq_bands.copy_from_slice(&b);
+        }
+        c.apply_volume();
+        c.apply_eq();
+        if !music_given {
+            let list = state::load_playlist();
+            if !list.is_empty() {
+                let cur = st.get::<usize>("cur").unwrap_or(0).min(list.len() - 1);
+                c.set_playlist(list, false);
+                c.cur = cur;
+            }
+        }
+        self.main_ui.double = st.get("double").unwrap_or(false);
+        self.main_ui.shade = st.get("shade").unwrap_or(false);
+        self.main_ui.remaining = st.get("remaining").unwrap_or(false);
+        self.main_ui.vis.mode = match st.0.get("vis").map(String::as_str) {
+            Some("Scope") => vis::Mode::Scope,
+            Some("Off") => vis::Mode::Off,
+            _ => vis::Mode::Spectrum,
+        };
+        self.eq_open = st.get("eq_open").unwrap_or(true);
+        self.pl_open = st.get("pl_open").unwrap_or(true);
+        self.lib_open = self.lib_open || st.get("lib_open").unwrap_or(false);
+        if let Some((w, h)) = st.pair("pl_units") {
+            self.pl_ui.units = (w.max(0) as usize, h.max(0) as usize);
+        }
+        if let Some((w, h)) = st.pair("lib_units") {
+            self.lib_ui.units = (w.max(0) as usize, h.max(1) as usize);
+        }
+        if !skin_given {
+            if let Some(p) = st.0.get("skin").map(PathBuf::from).filter(|p| p.exists()) {
+                if let Ok(sk) = Skin::load(&p) {
+                    self.skin = sk;
+                    self.skin_path = Some(p);
+                }
+            }
+        }
+        self.saved = st;
+    }
+
     fn create_window(&self, el: &ActiveEventLoop, k: Kind, pos: (i32, i32), visible: bool) -> Win {
         use winit::platform::x11::{WindowAttributesExtX11, WindowType};
         let (w, h) = self.phys_size(k);
@@ -493,6 +591,11 @@ impl App {
             .with_visible(visible)
             .with_position(PhysicalPosition::new(pos.0, pos.1))
             .with_inner_size(PhysicalSize::new(w as u32, h as u32));
+        if let Ok(img) = image::load_from_memory(include_bytes!("../packaging/pmaniw-48.png")) {
+            let img = img.to_rgba8();
+            let (iw, ih) = img.dimensions();
+            attrs = attrs.with_window_icon(winit::window::Icon::from_rgba(img.into_raw(), iw, ih).ok());
+        }
         if k != Kind::Main {
             // one taskbar button for the player, as the original had
             attrs = attrs.with_x11_window_type(vec![WindowType::Utility]);
@@ -514,14 +617,20 @@ impl ApplicationHandler for App {
             let s = m.size();
             self.screen = (s.width as i32, s.height as i32);
         }
-        let (mw, mh) = self.phys_size(Kind::Main);
-        let (_, eh) = self.phys_size(Kind::Eq);
+        let (mw, _) = self.phys_size(Kind::Main);
+        let s = self.scale() as i32;
+        let (mh, eh) = (116 * s, 116 * s);
         let x = (self.screen.0 - mw) / 2;
         let y = ((self.screen.1 - mh * 3) / 2).max(0);
-        let main = self.create_window(el, Kind::Main, (x, y), true);
-        let eq = self.create_window(el, Kind::Eq, (x, y + mh), self.eq_open);
-        let pl = self.create_window(el, Kind::Pl, (x, y + mh + eh), self.pl_open);
-        let lib = self.create_window(el, Kind::Lib, (x + mw, y), self.lib_open);
+        // last time's places, if they're still on this screen
+        let screen = self.screen;
+        let place = |k: &str, d: (i32, i32)| {
+            self.saved.pair(&format!("pos_{k}")).filter(|p| p.0 > -mw / 2 && p.1 >= 0 && p.0 < screen.0 - 20 && p.1 < screen.1 - 20).unwrap_or(d)
+        };
+        let main = self.create_window(el, Kind::Main, place("main", (x, y)), true);
+        let eq = self.create_window(el, Kind::Eq, place("eq", (x, y + mh)), self.eq_open);
+        let pl = self.create_window(el, Kind::Pl, place("pl", (x, y + mh + eh)), self.pl_open);
+        let lib = self.create_window(el, Kind::Lib, place("lib", (x + mw, y)), self.lib_open);
         self.wins = vec![main, eq, pl, lib];
         self.redraw_all();
     }
@@ -679,6 +788,10 @@ impl ApplicationHandler for App {
         }
     }
 
+    fn exiting(&mut self, _el: &ActiveEventLoop) {
+        self.save_state();
+    }
+
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
         if let Some(rx) = &self.dialog {
@@ -694,11 +807,28 @@ impl ApplicationHandler for App {
         if now.duration_since(self.last_tick).as_millis() >= 50 {
             self.last_tick = now;
             let moved = self.main_ui.tick(now);
+            self.main_ui.tick_vis(&self.core);
             let (lib_changed, lib_msg) = self.lib_ui.poll(&mut self.core);
             if let Some(m) = lib_msg {
                 self.notice(m);
             }
-            let changed = self.core.poll() || lib_changed;
+            let mut changed = self.core.poll() || lib_changed;
+            if let Some(mut m) = self.media.take() {
+                let (c, req) = m.poll(&mut self.core);
+                changed |= c;
+                match req {
+                    media::Request::Quit => el.exit(),
+                    media::Request::Raise => {
+                        if let Some(w) = self.win(Kind::Main) {
+                            w.window.set_minimized(false);
+                            w.window.focus_window();
+                        }
+                    }
+                    media::Request::None => {}
+                }
+                m.update(&self.core);
+                self.media = Some(m);
+            }
             if self.core.cur != self.last_cur {
                 self.last_cur = self.core.cur;
                 self.pl_ui.show_current(&self.core);
@@ -829,7 +959,11 @@ fn main() -> Result<()> {
         lib_open: library,
         last_cur: usize::MAX,
         last_sec: 0,
+        skin_path: skin_path.clone(),
+        saved: state::State::load(),
+        media: Some(media::Media::new()),
     };
+    app.restore(!music.is_empty(), skin_path.is_some());
     event_loop.run_app(&mut app)?;
     Ok(())
 }

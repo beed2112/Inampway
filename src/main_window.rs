@@ -3,6 +3,7 @@
 use crate::core::{Core, PlayState};
 use crate::gfx::Bitmap;
 use crate::skin::{draw_text, Skin};
+use crate::vis::Vis;
 use std::time::Instant;
 
 pub const W: usize = 275;
@@ -30,6 +31,9 @@ pub enum Ctrl {
     Shuffle,
     Repeat,
     Logo,
+    Vis,
+    Mini(usize), // shade mode: prev play pause stop next eject
+    MiniSeek,
     TitleBar,
 }
 
@@ -55,8 +59,32 @@ const RECTS: &[(Ctrl, i32, i32, i32, i32)] = &[
     (Ctrl::Shuffle, 164, 89, 47, 15),
     (Ctrl::Repeat, 210, 89, 28, 15),
     (Ctrl::Logo, 253, 91, 13, 15),
+    (Ctrl::Vis, 24, 43, 76, 16),
     (Ctrl::TitleBar, 0, 0, 275, 14),
 ];
+
+/// Windowshade mode: the 275×14 bar.
+const SHADE_RECTS: &[(Ctrl, i32, i32, i32, i32)] = &[
+    (Ctrl::Options, 6, 3, 9, 9),
+    (Ctrl::Minimize, 244, 3, 9, 9),
+    (Ctrl::Shade, 254, 3, 9, 9),
+    (Ctrl::Close, 264, 3, 9, 9),
+    (Ctrl::Mini(0), 169, 2, 8, 10),
+    (Ctrl::Mini(1), 177, 2, 10, 10),
+    (Ctrl::Mini(2), 187, 2, 9, 10),
+    (Ctrl::Mini(3), 196, 2, 9, 10),
+    (Ctrl::Mini(4), 205, 2, 10, 10),
+    (Ctrl::Mini(5), 215, 2, 9, 10),
+    (Ctrl::MiniSeek, 226, 4, 17, 7),
+    (Ctrl::TitleBar, 0, 0, 275, 14),
+];
+
+pub fn shade_hit(x: i32, y: i32) -> Option<Ctrl> {
+    SHADE_RECTS
+        .iter()
+        .find(|&&(_, rx, ry, rw, rh)| x >= rx && y >= ry && x < rx + rw && y < ry + rh)
+        .map(|r| r.0)
+}
 
 pub fn hit(x: i32, y: i32) -> Option<Ctrl> {
     RECTS
@@ -91,6 +119,9 @@ pub struct MainWindow {
     marquee_px: usize,
     marquee_at: Instant,
     started: Instant,
+    pub shade: bool,
+    pub vis: Vis,
+    last_title_click: Instant,
 }
 
 impl Default for MainWindow {
@@ -112,6 +143,9 @@ impl MainWindow {
             marquee_px: 0,
             marquee_at: now,
             started: now,
+            shade: false,
+            vis: Vis::default(),
+            last_title_click: now - std::time::Duration::from_secs(5),
         }
     }
 
@@ -134,6 +168,26 @@ impl MainWindow {
     }
 
     /// Advances the scrolling title. Returns true if anything moved.
+    /// Feeds the visualizer the latest sound.
+    pub fn tick_vis(&mut self, core: &Core) {
+        if self.vis.mode == crate::vis::Mode::Off || self.shade {
+            return;
+        }
+        let playing = core.state == PlayState::Playing;
+        let rate = core.info.as_ref().map(|i| i.rate).unwrap_or(44100);
+        if let Ok(sc) = core.engine.shared.scope.try_lock() {
+            self.vis.update(&sc, rate, playing);
+        }
+    }
+
+    fn hit_any(&self, x: i32, y: i32) -> Option<Ctrl> {
+        if self.shade {
+            shade_hit(x, y)
+        } else {
+            hit(x, y)
+        }
+    }
+
     pub fn tick(&mut self, now: Instant) -> bool {
         if now.duration_since(self.marquee_at).as_millis() >= 200 {
             self.marquee_at = now;
@@ -156,16 +210,28 @@ impl MainWindow {
                     self.seek_preview = Some(((x - 16 - 14) as f64 / 219.0).clamp(0.0, 1.0) * d)
                 }
             }
+            Ctrl::MiniSeek => {
+                if let Some(d) = core.duration() {
+                    self.seek_preview = Some(((x - 226 - 1) as f64 / 14.0).clamp(0.0, 1.0) * d)
+                }
+            }
             _ => {}
         }
     }
 
     pub fn mouse_down(&mut self, core: &mut Core, x: i32, y: i32) -> Action {
-        let Some(c) = hit(x, y) else { return Action::None };
+        let Some(c) = self.hit_any(x, y) else { return Action::None };
         if c == Ctrl::TitleBar {
+            // double-click: windowshade
+            let now = Instant::now();
+            if now.duration_since(self.last_title_click).as_millis() < 400 {
+                self.last_title_click = now - std::time::Duration::from_secs(5);
+                return Action::Shade;
+            }
+            self.last_title_click = now;
             return Action::DragWindow;
         }
-        if c == Ctrl::Seek && (core.state == PlayState::Stopped || core.duration().is_none()) {
+        if matches!(c, Ctrl::Seek | Ctrl::MiniSeek) && (core.state == PlayState::Stopped || core.duration().is_none()) {
             return Action::None;
         }
         self.pressed = Some(c);
@@ -176,19 +242,19 @@ impl MainWindow {
 
     pub fn mouse_move(&mut self, core: &mut Core, x: i32, y: i32) -> bool {
         let Some(c) = self.pressed else { return false };
-        self.hover = hit(x, y);
+        self.hover = self.hit_any(x, y);
         self.slider(core, c, x);
         true
     }
 
     pub fn mouse_up(&mut self, core: &mut Core, x: i32, y: i32) -> Action {
         let Some(c) = self.pressed.take() else { return Action::None };
-        if c == Ctrl::Seek {
+        if matches!(c, Ctrl::Seek | Ctrl::MiniSeek) {
             if let Some(p) = self.seek_preview.take() {
                 core.seek(p);
             }
         }
-        if hit(x, y) != Some(c) {
+        if self.hit_any(x, y) != Some(c) {
             return Action::None;
         }
         match c {
@@ -200,6 +266,15 @@ impl MainWindow {
             Ctrl::Eq => return Action::ToggleEqWindow,
             Ctrl::Pl => return Action::TogglePlWindow,
             Ctrl::Logo => return Action::ToggleLibrary,
+            Ctrl::Vis => self.vis.cycle(),
+            Ctrl::Mini(i) => match i {
+                0 => core.prev(),
+                1 => core.play(),
+                2 => core.pause(),
+                3 => core.stop(),
+                4 => core.next(),
+                _ => return Action::OpenFiles,
+            },
             Ctrl::Prev => core.prev(),
             Ctrl::Play => core.play(),
             Ctrl::Pause => core.pause(),
@@ -223,7 +298,35 @@ impl MainWindow {
     }
 
     // ---- drawing
+    fn draw_shade(&self, f: &mut Bitmap, skin: &Skin, core: &Core) {
+        if f.h != 14 {
+            *f = Bitmap::new(W, 14);
+        }
+        skin.draw(f, "titlebar", 27, if self.focused { 29 } else { 42 }, 275, 14, 0, 0);
+        let tb: [(Ctrl, i32, i32, i32); 4] = [(Ctrl::Options, 0, 9, 6), (Ctrl::Minimize, 9, 9, 244), (Ctrl::Shade, 9, 27, 254), (Ctrl::Close, 18, 9, 264)];
+        for (c, sx, sy, dx) in tb {
+            if self.is_pressed(c) {
+                skin.draw(f, "titlebar", sx, sy, 9, 9, dx, 3);
+            }
+        }
+        if core.state != PlayState::Stopped {
+            let p = self.seek_preview.unwrap_or(core.position()).max(0.0) as u32;
+            draw_text(f, skin, &format!("{:>2}:{:02}", (p / 60).min(99), p % 60), 127, 4);
+            if let Some(d) = core.duration() {
+                let t = (self.seek_preview.unwrap_or(core.position()) / d).clamp(0.0, 1.0);
+                let sx = if self.is_pressed(Ctrl::MiniSeek) { 23 } else { 20 };
+                skin.draw(f, "titlebar", sx, 36, 3, 7, 226 + (t * 14.0).round() as i32, 4);
+            }
+        }
+    }
+
     pub fn draw(&self, f: &mut Bitmap, skin: &Skin, core: &Core, eq_open: bool, pl_open: bool, now: Instant) {
+        if self.shade {
+            return self.draw_shade(f, skin, core);
+        }
+        if f.h != H {
+            *f = Bitmap::new(W, H);
+        }
         f.fill(0, 0, W as i32, H as i32, 0);
         skin.draw(f, "main", 0, 0, W as i32, H as i32, 0, 0);
 
@@ -260,6 +363,7 @@ impl MainWindow {
 
         self.draw_time(f, skin, core, now);
         self.draw_marquee(f, skin, core);
+        self.vis.draw(f, &crate::vis::colors(&skin.vis_colors));
 
         // kbps / kHz / stereo
         let playing = core.state != PlayState::Stopped;
