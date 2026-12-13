@@ -163,6 +163,10 @@ inampway --screenshot out.png         # render the windows without a display
 | `~/.config/inampway/state` | settings and window places |
 | `~/.config/inampway/playlist.tsv` | the playlist (private: Plex addresses carry the token) |
 
+## License
+
+MIT: see [LICENSE](LICENSE).
+
 ## Credits
 
 The bundled `Classic.wsz` skin is MIT licensed, from Soranix, with its title bars changed to read INAMPWAY: see `assets/skins/CREDITS.txt`. The app icon is original. Not affiliated with Winamp, Nullsoft or Plex.

@@ -2,6 +2,7 @@
 name = "inampway"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "A native Linux music player in the classic 2.x style: skinned with .wsz skins, local files and Plex"
 publish = false
 
@@ -45,4 +46,5 @@ assets = [
     ["packaging/inampway-48.png", "usr/share/icons/hicolor/48x48/apps/inampway.png", "644"],
     ["assets/skins/CREDITS.txt", "usr/share/doc/inampway/SKIN-CREDITS", "644"],
     ["README.md", "usr/share/doc/inampway/README.md", "644"],
+    ["LICENSE", "usr/share/doc/inampway/LICENSE", "644"],
 ]
