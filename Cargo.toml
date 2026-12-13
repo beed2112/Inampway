@@ -1,0 +1,21 @@
+[package]
+name = "pmaniw-rs"
+version = "0.1.0"
+edition = "2021"
+description = "A native Linux music player in the classic 2.x style: skinned with .wsz skins, local files and Plex"
+publish = false
+
+[[bin]]
+name = "pmaniw"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["bmp", "png"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+winit = "0.30"
+softbuffer = "0.4"
+
+[profile.release]
+lto = "thin"
+strip = true

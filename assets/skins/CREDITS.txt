@@ -1,0 +1,4 @@
+Classic.wsz
+  From Soranix's skins folder. MIT License:
+  Copyright (c) 2025 Ted Steen
+  Copyright (c) 2026 fdeox
