@@ -3,6 +3,7 @@
 
 use crate::audio::{is_audio, Engine, Source, TrackInfo};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, Sender};
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PlayState {
@@ -106,11 +107,38 @@ pub struct Core {
     pub notice: Option<(String, std::time::Instant)>,
     history: Vec<usize>,
     rng: u64,
+    scan_tx: Sender<Source>,
+    scan_rx: Receiver<(Source, Option<TrackInfo>)>,
+}
+
+/// A thread that reads tags and lengths of songs added to the playlist, one at a time.
+fn start_scanner() -> (Sender<Source>, Receiver<(Source, Option<TrackInfo>)>) {
+    let (tx, rx) = channel::<Source>();
+    let (rtx, rrx) = channel();
+    std::thread::Builder::new()
+        .name("scanner".into())
+        .spawn(move || {
+            for src in rx {
+                // only local files: streamed songs get their details from the server
+                let info = match &src {
+                    Source::File(_) => crate::audio::probe(&src).ok(),
+                    Source::Url { .. } => None,
+                };
+                if rtx.send((src, info)).is_err() {
+                    return;
+                }
+            }
+        })
+        .expect("scanner thread");
+    (tx, rrx)
 }
 
 impl Core {
     pub fn new() -> Core {
+        let (scan_tx, scan_rx) = start_scanner();
         let c = Core {
+            scan_tx,
+            scan_rx,
             engine: Engine::new(),
             playlist: Vec::new(),
             cur: 0,
@@ -168,8 +196,15 @@ impl Core {
     }
 
     // ---- playlist
+    fn scan(&self, entries: &[Entry]) {
+        for e in entries.iter().filter(|e| !e.known) {
+            let _ = self.scan_tx.send(e.source.clone());
+        }
+    }
+
     pub fn set_playlist(&mut self, entries: Vec<Entry>, play: bool) {
         self.stop();
+        self.scan(&entries);
         self.playlist = entries;
         self.cur = 0;
         self.history.clear();
@@ -178,6 +213,7 @@ impl Core {
         }
     }
     pub fn add(&mut self, entries: Vec<Entry>) {
+        self.scan(&entries);
         self.playlist.extend(entries);
     }
     pub fn remove(&mut self, idx: &[usize]) {
@@ -329,6 +365,15 @@ impl Core {
     /// Returns true if something visible changed.
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
+        while let Ok((src, info)) = self.scan_rx.try_recv() {
+            let Some(info) = info else { continue };
+            for e in self.playlist.iter_mut().filter(|e| e.source == src && !e.known) {
+                e.title = display_title(&info, &e.title);
+                e.duration = info.duration.or(e.duration);
+                e.known = true;
+            }
+            changed = true;
+        }
         if self.info.is_none() && self.state != PlayState::Stopped {
             if let Some(info) = self.engine.info() {
                 if let Some(e) = self.playlist.get_mut(self.cur) {

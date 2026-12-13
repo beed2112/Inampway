@@ -547,6 +547,24 @@ impl Worker {
     }
 }
 
+/// Reads a song's tags and length without playing it.
+pub fn probe(src: &Source) -> Result<TrackInfo> {
+    let (mut d, mut info) = Dec::open(src)?;
+    if info.duration.is_none() {
+        // no length in the header (some MP3s): count the packets
+        let mut frames = 0u64;
+        while let Ok(p) = d.format.next_packet() {
+            if p.track_id() == d.track {
+                frames += p.dur;
+            }
+        }
+        if frames > 0 {
+            info.duration = Some(frames as f64 / d.rate as f64);
+        }
+    }
+    Ok(info)
+}
+
 /// File extensions the decoder handles.
 pub const AUDIO_EXTS: &[&str] = &["mp3", "flac", "ogg", "oga", "wav", "m4a", "mp4", "aac", "alac", "aiff", "aif", "caf", "mka", "webm"];
 

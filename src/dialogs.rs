@@ -11,6 +11,8 @@ pub enum Pick {
     /// files or folders to add to the end of the playlist
     Add(Vec<PathBuf>),
     Skin(PathBuf),
+    /// where to save the playlist
+    Save(PathBuf),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -20,6 +22,8 @@ pub enum Kind {
     AddFiles,
     AddFolder,
     Skin,
+    LoadList,
+    SaveList,
 }
 
 fn run(kind: Kind) -> Option<Vec<PathBuf>> {
@@ -33,6 +37,8 @@ fn run(kind: Kind) -> Option<Vec<PathBuf>> {
         Kind::PlayFolder => ("Open folder", true, false, ""),
         Kind::AddFolder => ("Add folder", true, false, ""),
         Kind::Skin => ("Load a skin", false, false, "Skins | *.wsz *.WSZ *.zip"),
+        Kind::LoadList => ("Load playlist", false, false, "Playlists | *.m3u *.m3u8 *.M3U"),
+        Kind::SaveList => ("Save playlist", false, false, "Playlists | *.m3u *.m3u8"),
     };
     let mut z = Command::new("zenity");
     z.args(["--file-selection", "--title", title, "--separator", "\n"]);
@@ -41,6 +47,9 @@ fn run(kind: Kind) -> Option<Vec<PathBuf>> {
     }
     if multi {
         z.arg("--multiple");
+    }
+    if matches!(kind, Kind::SaveList) {
+        z.args(["--save", "--confirm-overwrite", "--filename", "playlist.m3u"]);
     }
     if !filter.is_empty() {
         z.args(["--file-filter", filter, "--file-filter", "All files | *"]);
@@ -53,7 +62,7 @@ fn run(kind: Kind) -> Option<Vec<PathBuf>> {
             if folder {
                 k.args(["--getexistingdirectory", "."]);
             } else {
-                k.args(["--getopenfilename", "."]);
+                k.args([if matches!(kind, Kind::SaveList) { "--getsavefilename" } else { "--getopenfilename" }, "."]);
                 if multi {
                     k.args(["--multiple", "--separate-output"]);
                 }
@@ -74,7 +83,8 @@ pub fn open(kind: Kind) -> Receiver<Pick> {
     std::thread::spawn(move || {
         if let Some(p) = run(kind) {
             let pick = match kind {
-                Kind::PlayFiles | Kind::PlayFolder => Pick::Play(p),
+                Kind::PlayFiles | Kind::PlayFolder | Kind::LoadList => Pick::Play(p),
+                Kind::SaveList => Pick::Save(p[0].clone()),
                 Kind::AddFiles | Kind::AddFolder => Pick::Add(p),
                 Kind::Skin => Pick::Skin(p[0].clone()),
             };

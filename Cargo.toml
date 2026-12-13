@@ -19,6 +19,7 @@ symphonia = { version = "0.5", features = ["all"] }
 cpal = "0.16"
 ringbuf = "0.4"
 ureq = "2"
+fontdue = "0.9"
 
 [profile.release]
 lto = "thin"
