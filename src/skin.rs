@@ -54,6 +54,12 @@ impl Skin {
                 "png" => image::ImageFormat::Png,
                 _ => continue,
             };
+            if fmt == image::ImageFormat::Bmp {
+                if let Some(b) = decode_rle8(data) {
+                    sheets.insert(stem.to_string(), b);
+                    continue;
+                }
+            }
             match image::load_from_memory_with_format(data, fmt) {
                 Ok(img) => {
                     sheets.insert(stem.to_string(), Bitmap::from_rgba(&img.to_rgba8()));
@@ -85,6 +91,80 @@ impl Skin {
             dst.blit(src, sx, sy, w, h, dx, dy);
         }
     }
+}
+
+/// RLE8-compressed BMPs, decoded as Windows does: pixels the encoding skips keep palette colour 0.
+/// (Skins rely on that; general decoders paint them black.) None for any other kind of BMP.
+fn decode_rle8(d: &[u8]) -> Option<Bitmap> {
+    let u16_at = |o: usize| Some(u16::from_le_bytes(d.get(o..o + 2)?.try_into().ok()?));
+    let u32_at = |o: usize| Some(u32::from_le_bytes(d.get(o..o + 4)?.try_into().ok()?));
+    if d.get(0..2)? != b"BM" || u16_at(28)? != 8 || u32_at(30)? != 1 {
+        return None;
+    }
+    let off = u32_at(10)? as usize;
+    let hsize = u32_at(14)? as usize;
+    let w = u32_at(18)? as i32 as usize;
+    let hraw = u32_at(22)? as i32;
+    let (h, bottom_up) = (hraw.unsigned_abs() as usize, hraw > 0);
+    let ncol = match u32_at(46)? {
+        0 => 256,
+        n => n as usize,
+    };
+    let pal: Vec<u32> = (0..ncol.min(256))
+        .map(|i| {
+            let o = 14 + hsize + i * 4;
+            d.get(o..o + 3).map(|c| ((c[2] as u32) << 16) | ((c[1] as u32) << 8) | c[0] as u32).unwrap_or(0)
+        })
+        .collect();
+    if w == 0 || h == 0 || w > 4096 || h > 4096 {
+        return None;
+    }
+    let mut idx = vec![0u8; w * h];
+    let (mut x, mut y, mut i) = (0usize, 0usize, off);
+    let mut put = |x: usize, y: usize, v: u8| {
+        if x < w && y < h {
+            idx[y * w + x] = v;
+        }
+    };
+    while i + 1 < d.len() {
+        let (n, v) = (d[i] as usize, d[i + 1]);
+        i += 2;
+        if n > 0 {
+            for _ in 0..n {
+                put(x, y, v);
+                x += 1;
+            }
+            continue;
+        }
+        match v {
+            0 => {
+                x = 0;
+                y += 1;
+            }
+            1 => break,
+            2 => {
+                x += *d.get(i)? as usize;
+                y += *d.get(i + 1)? as usize;
+                i += 2;
+            }
+            n => {
+                let n = n as usize;
+                for k in 0..n {
+                    put(x, y, *d.get(i + k)?);
+                    x += 1;
+                }
+                i += n + (n & 1);
+            }
+        }
+    }
+    let mut b = Bitmap::new(w, h);
+    for row in 0..h {
+        let src = if bottom_up { h - 1 - row } else { row };
+        for col in 0..w {
+            b.px[row * w + col] = *pal.get(idx[src * w + col] as usize).unwrap_or(&0);
+        }
+    }
+    Some(b)
 }
 
 fn parse_viscolor(t: &str) -> Vec<u32> {
@@ -177,5 +257,19 @@ mod tests {
         assert_eq!(glyph('7'), (35, 6));
         assert_eq!(glyph('*'), (20, 12));
         assert_eq!(glyph(' '), (150, 0));
+    }
+}
+
+#[cfg(test)]
+mod dump {
+    /// PMANIW_DUMP=dir cargo test dump_sheets -- --ignored : writes every sheet of the bundled skin as PNG
+    #[test]
+    #[ignore]
+    fn dump_sheets() {
+        let dir = std::env::var("PMANIW_DUMP").unwrap();
+        let s = super::Skin::default_skin().unwrap();
+        for (n, b) in &s.sheets {
+            b.to_rgba().save(format!("{dir}/{n}.png")).unwrap();
+        }
     }
 }

@@ -1,5 +1,8 @@
 //! A tiny software framebuffer: 0x00RRGGBB pixels and clipped rectangle copies.
 
+/// A pixel the skin left undefined; shows as black.
+pub const TRANSPARENT: u32 = 0xff00_0000;
+
 #[derive(Clone)]
 pub struct Bitmap {
     pub w: usize,
@@ -16,7 +19,8 @@ impl Bitmap {
         let (w, h) = (img.width() as usize, img.height() as usize);
         let px = img
             .pixels()
-            .map(|p| ((p[0] as u32) << 16) | ((p[1] as u32) << 8) | p[2] as u32)
+            // fully transparent (pixels an RLE bitmap skips) is marked in the top byte
+            .map(|p| if p[3] == 0 { TRANSPARENT } else { ((p[0] as u32) << 16) | ((p[1] as u32) << 8) | p[2] as u32 })
             .collect();
         Bitmap { w, h, px }
     }
@@ -53,7 +57,7 @@ impl Bitmap {
 
     pub fn to_rgba(&self) -> image::RgbaImage {
         image::RgbaImage::from_fn(self.w as u32, self.h as u32, |x, y| {
-            let p = self.px[y as usize * self.w + x as usize];
+            let p = self.px[y as usize * self.w + x as usize] & 0xff_ffff;
             image::Rgba([(p >> 16) as u8, (p >> 8) as u8, p as u8, 255])
         })
     }

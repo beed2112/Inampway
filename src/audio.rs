@@ -129,7 +129,12 @@ impl Engine {
         let _ = self.tx.send(Cmd::Stop);
     }
     pub fn seek(&self, secs: f64) {
-        let _ = self.tx.send(Cmd::Seek(secs.max(0.0)));
+        let secs = secs.max(0.0);
+        // the clock jumps now, so quick repeated seeks add up; the worker corrects it to where
+        // the decoder actually landed
+        *self.shared.base.lock().unwrap() = secs;
+        self.shared.frames.store(0, SeqCst);
+        let _ = self.tx.send(Cmd::Seek(secs));
     }
     /// 0..=1
     pub fn set_volume(&self, v: f32) {

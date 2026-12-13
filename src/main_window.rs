@@ -29,6 +29,7 @@ pub enum Ctrl {
     Eject,
     Shuffle,
     Repeat,
+    Logo,
     TitleBar,
 }
 
@@ -53,6 +54,7 @@ const RECTS: &[(Ctrl, i32, i32, i32, i32)] = &[
     (Ctrl::Eject, 136, 89, 22, 16),
     (Ctrl::Shuffle, 164, 89, 47, 15),
     (Ctrl::Repeat, 210, 89, 28, 15),
+    (Ctrl::Logo, 253, 91, 13, 15),
     (Ctrl::TitleBar, 0, 0, 275, 14),
 ];
 
@@ -76,6 +78,7 @@ pub enum Action {
     TogglePlWindow,
     Menu,
     Shade,
+    ToggleLibrary,
 }
 
 pub struct MainWindow {
@@ -196,6 +199,7 @@ impl MainWindow {
             Ctrl::Eject => return Action::OpenFiles,
             Ctrl::Eq => return Action::ToggleEqWindow,
             Ctrl::Pl => return Action::TogglePlWindow,
+            Ctrl::Logo => return Action::ToggleLibrary,
             Ctrl::Prev => core.prev(),
             Ctrl::Play => core.play(),
             Ctrl::Pause => core.pause(),

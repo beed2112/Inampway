@@ -6,7 +6,7 @@
 //!
 //! Keys: z prev, x play, c pause, v stop, b next, l open files, Shift+L open folder,
 //! ←/→ seek 5 s, ↑/↓ volume, s shuffle, r repeat, Ctrl+D double size, Alt+G equalizer,
-//! Alt+E playlist. In the playlist: ↑/↓ select, Enter play, Delete remove, Ctrl+A select all.
+//! Alt+E playlist, Alt+L Plex library (or click the logo). In the playlist: ↑/↓ select, Enter play, Delete remove, Ctrl+A select all.
 //! Drop a .wsz on a window to wear it, or music to play it.
 
 mod audio;
@@ -17,8 +17,10 @@ mod eq_window;
 mod font;
 mod gfx;
 mod http_source;
+mod lib_window;
 mod main_window;
 mod pl_window;
+mod plex;
 mod skin;
 
 use crate::core::{expand_paths, Core, Entry, PlayState};
@@ -26,6 +28,7 @@ use anyhow::{anyhow, Result};
 use dialogs::{Kind as DlgKind, Pick};
 use eq_window::EqWindow;
 use gfx::Bitmap;
+use lib_window::LibWindow;
 use main_window::{Action, MainWindow};
 use pl_window::PlWindow;
 use skin::Skin;
@@ -45,6 +48,7 @@ enum Kind {
     Main,
     Eq,
     Pl,
+    Lib,
 }
 
 struct Win {
@@ -75,6 +79,7 @@ struct App {
     main_ui: MainWindow,
     eq_ui: EqWindow,
     pl_ui: PlWindow,
+    lib_ui: LibWindow,
     wins: Vec<Win>,
     drag: Option<Drag>,
     dialog: Option<std::sync::mpsc::Receiver<Pick>>,
@@ -84,6 +89,7 @@ struct App {
     screen: (i32, i32),
     eq_open: bool,
     pl_open: bool,
+    lib_open: bool,
     last_cur: usize,
     last_sec: u64,
 }
@@ -100,6 +106,7 @@ impl App {
             Kind::Main => (main_window::W, main_window::H),
             Kind::Eq => (eq_window::W, eq_window::H),
             Kind::Pl => self.pl_ui.size(),
+            Kind::Lib => self.lib_ui.size(),
         }
     }
 
@@ -243,6 +250,7 @@ impl App {
         match k {
             Kind::Eq => self.eq_open = v,
             Kind::Pl => self.pl_open = v,
+            Kind::Lib => self.lib_open = v,
             Kind::Main => {}
         }
         if let Some(w) = self.win_mut(k) {
@@ -263,7 +271,7 @@ impl App {
         let offs: Vec<(Kind, (i32, i32))> = self.wins.iter().filter(|w| w.kind != Kind::Main).map(|w| (w.kind, (w.pos.0 - main.0, w.pos.1 - main.1))).collect();
         self.main_ui.double = !self.main_ui.double;
         let new = self.scale() as i32;
-        for k in [Kind::Main, Kind::Eq, Kind::Pl] {
+        for k in [Kind::Main, Kind::Eq, Kind::Pl, Kind::Lib] {
             self.resize_window(k);
         }
         for (k, (dx, dy)) in offs {
@@ -275,10 +283,11 @@ impl App {
     fn present(&mut self, k: Kind) -> Result<()> {
         let now = Instant::now();
         let s = self.scale() as usize;
-        let f = [Kind::Main, Kind::Eq, Kind::Pl].map(|k| self.win(k).is_some_and(|w| w.focused));
+        let f = [Kind::Main, Kind::Eq, Kind::Pl, Kind::Lib].map(|k| self.win(k).is_some_and(|w| w.focused));
         self.main_ui.focused = f[0];
         self.eq_ui.focused = f[1];
         self.pl_ui.focused = f[2];
+        self.lib_ui.focused = f[3];
         let (eq_open, pl_open) = (self.eq_open, self.pl_open);
         let Some(i) = self.wins.iter().position(|w| w.kind == k) else { return Ok(()) };
         {
@@ -288,6 +297,7 @@ impl App {
                 Kind::Main => self.main_ui.draw(frame, skin, core, eq_open, pl_open, now),
                 Kind::Eq => self.eq_ui.draw(frame, skin, core),
                 Kind::Pl => self.pl_ui.draw(frame, skin, core),
+                Kind::Lib => self.lib_ui.draw(frame, skin),
             }
         }
         let w = &mut self.wins[i];
@@ -307,7 +317,7 @@ impl App {
             }
             let src = &frame.px[sy * frame.w..(sy + 1) * frame.w];
             for (x, p) in row.iter_mut().enumerate() {
-                *p = src.get(x / s).copied().unwrap_or(0);
+                *p = src.get(x / s).copied().unwrap_or(0) & 0xff_ffff;
             }
         }
         buf.present().map_err(|e| anyhow!("{e}"))?;
@@ -389,6 +399,7 @@ impl App {
             Action::TogglePlWindow => self.set_visible(Kind::Pl, !self.pl_open),
             Action::Menu => self.open_dialog(DlgKind::Skin),
             Action::Shade => {}
+            Action::ToggleLibrary => self.set_visible(Kind::Lib, !self.lib_open),
         }
     }
 
@@ -409,6 +420,17 @@ impl App {
         }
     }
 
+    fn lib_action(&mut self, a: lib_window::Action) {
+        use lib_window::Action as A;
+        match a {
+            A::None => {}
+            A::Close => self.set_visible(Kind::Lib, false),
+            A::DragWindow => self.start_drag(Kind::Lib),
+            A::Resize => self.resize_window(Kind::Lib),
+            A::Notice(m) => self.notice(m),
+        }
+    }
+
     fn key(&mut self, focus: Kind, key: &Key) {
         let ctrl = self.mods.control_key();
         let shift = self.mods.shift_key();
@@ -417,11 +439,22 @@ impl App {
             self.redraw_all();
             return;
         }
+        if focus == Kind::Lib && !alt {
+            let (handled, msg) = self.lib_ui.key(&mut self.core, key, shift, ctrl);
+            if let Some(m) = msg {
+                self.notice(m);
+            }
+            if handled {
+                self.redraw_all();
+                return;
+            }
+        }
         match key {
             Key::Character(c) => match c.to_lowercase().as_str() {
                 "d" if ctrl => self.toggle_double(),
                 "g" if alt => self.set_visible(Kind::Eq, !self.eq_open),
                 "e" if alt => self.set_visible(Kind::Pl, !self.pl_open),
+                "l" if alt => self.set_visible(Kind::Lib, !self.lib_open),
                 "z" => self.core.prev(),
                 "x" => self.core.play(),
                 "c" => self.core.pause(),
@@ -451,6 +484,7 @@ impl App {
             Kind::Main => "pmAniW-rs",
             Kind::Eq => "pmAniW-rs Equalizer",
             Kind::Pl => "pmAniW-rs Playlist",
+            Kind::Lib => "pmAniW-rs Plex Library",
         };
         let mut attrs = Window::default_attributes()
             .with_title(title)
@@ -487,7 +521,8 @@ impl ApplicationHandler for App {
         let main = self.create_window(el, Kind::Main, (x, y), true);
         let eq = self.create_window(el, Kind::Eq, (x, y + mh), self.eq_open);
         let pl = self.create_window(el, Kind::Pl, (x, y + mh + eh), self.pl_open);
-        self.wins = vec![main, eq, pl];
+        let lib = self.create_window(el, Kind::Lib, (x + mw, y), self.lib_open);
+        self.wins = vec![main, eq, pl, lib];
         self.redraw_all();
     }
 
@@ -543,10 +578,21 @@ impl ApplicationHandler for App {
                         }
                         None => false,
                     },
+                    Kind::Lib => {
+                        let a = self.lib_ui.mouse_move(x, y);
+                        self.lib_action(a);
+                        false
+                    }
                 };
                 if changed {
                     self.redraw_all();
                 }
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if k == Kind::Lib => {
+                let c = self.win(k).map(|w| w.cursor).unwrap_or((0, 0));
+                let a = self.lib_ui.mouse_down(&mut self.core, c.0 / s, c.1 / s, true);
+                self.lib_action(a);
+                self.redraw_all();
             }
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
                 let c = self.win(k).map(|w| w.cursor).unwrap_or((0, 0));
@@ -585,6 +631,14 @@ impl ApplicationHandler for App {
                         let a = self.pl_ui.mouse_up(&mut self.core, x, y);
                         self.pl_action(a)
                     }
+                    (Kind::Lib, ElementState::Pressed) => {
+                        let a = self.lib_ui.mouse_down(&mut self.core, x, y, false);
+                        self.lib_action(a)
+                    }
+                    (Kind::Lib, ElementState::Released) => {
+                        let a = self.lib_ui.mouse_up(x, y);
+                        self.lib_action(a)
+                    }
                 }
                 self.redraw_all();
             }
@@ -595,12 +649,18 @@ impl ApplicationHandler for App {
                 };
                 if k == Kind::Pl {
                     self.pl_ui.wheel(&self.core, d);
+                } else if k == Kind::Lib {
+                    self.lib_ui.wheel(d);
                 } else {
                     self.core.set_volume(self.core.volume + d * 2.0);
                 }
                 self.redraw_all();
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+            // (keys already held when a window gains focus arrive as synthetic presses: not typed)
+            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
+                if std::env::var_os("PMANIW_DEBUG").is_some() {
+                    eprintln!("key {k:?}: {:?} text={:?} mods={:?}", event.logical_key, event.text, self.mods);
+                }
                 self.key(k, &event.logical_key);
             }
             // a skin is worn; music replaces the playlist (several files dropped at once arrive
@@ -634,7 +694,11 @@ impl ApplicationHandler for App {
         if now.duration_since(self.last_tick).as_millis() >= 50 {
             self.last_tick = now;
             let moved = self.main_ui.tick(now);
-            let changed = self.core.poll();
+            let (lib_changed, lib_msg) = self.lib_ui.poll(&mut self.core);
+            if let Some(m) = lib_msg {
+                self.notice(m);
+            }
+            let changed = self.core.poll() || lib_changed;
             if self.core.cur != self.last_cur {
                 self.last_cur = self.core.cur;
                 self.pl_ui.show_current(&self.core);
@@ -704,13 +768,15 @@ fn main() -> Result<()> {
     let mut music: Vec<PathBuf> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     let mut scale = 2u32;
+    let mut library = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--scale" => scale = args.next().and_then(|v| v.parse().ok()).filter(|&v| (1..=8).contains(&v)).unwrap_or(2),
             "--screenshot" => shot = args.next().map(PathBuf::from),
+            "--library" => library = true,
             "-h" | "--help" => {
-                println!("usage: pmaniw [SKIN.wsz] [MUSIC FILES OR FOLDERS...] [--scale N] [--screenshot OUT.png]");
+                println!("usage: pmaniw [SKIN.wsz] [MUSIC FILES OR FOLDERS...] [--scale N] [--library] [--screenshot OUT.png]");
                 return Ok(());
             }
             _ => {
@@ -750,6 +816,7 @@ fn main() -> Result<()> {
         main_ui: MainWindow::new(),
         eq_ui: EqWindow::new(),
         pl_ui: PlWindow::new(),
+        lib_ui: LibWindow::new(),
         wins: Vec::new(),
         drag: None,
         dialog: None,
@@ -759,6 +826,7 @@ fn main() -> Result<()> {
         screen: (1920, 1080),
         eq_open: true,
         pl_open: true,
+        lib_open: library,
         last_cur: usize::MAX,
         last_sec: 0,
     };

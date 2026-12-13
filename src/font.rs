@@ -34,7 +34,14 @@ impl Font {
 
     fn glyph(&mut self, c: char) -> &(fontdue::Metrics, Vec<u8>) {
         let (font, px) = (&self.font, self.px);
-        self.cache.entry(c).or_insert_with(|| font.rasterize(c, px))
+        self.cache.entry(c).or_insert_with(|| {
+            // a character the font lacks (emoji...) is left out rather than drawn as a box
+            if c != ' ' && font.lookup_glyph_index(c) == 0 {
+                (fontdue::Metrics::default(), Vec::new())
+            } else {
+                font.rasterize(c, px)
+            }
+        })
     }
 
     pub fn width(&mut self, s: &str) -> i32 {
