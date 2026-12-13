@@ -15,46 +15,94 @@ A native Linux music player in the classic 2.x style, written in Rust. It wears 
 - **Memory:** it remembers the playlist, window places, equalizer and settings between runs.
 - **Light:** about 25 MB of memory and a few percent of one CPU core while playing.
 
-## Install
+## 1. Clone
 
 ```bash
-sudo apt install ./target/debian/pmaniw_<version>_amd64.deb   # after building it, below
+git clone <repository-url> pmAniW-rs
+cd pmAniW-rs
 ```
 
-It runs on X11, or through XWayland on Wayland desktops: the classic windows place and dock themselves, which Wayland doesn't allow. It needs `zenity` (or `kdialog`) for file dialogs.
+## 2. Install
 
-## Build
+### What you need
+
+- A Debian-based Linux (Debian, Ubuntu, Mint, Kali...) with an X11 desktop. Wayland desktops work through XWayland: the classic windows place and dock themselves, which Wayland doesn't allow apps to do.
+- Rust, from https://rustup.rs:
+
+  ```bash
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+  source ~/.cargo/env
+  ```
+
+- Build packages, and `zenity` for the file dialogs:
+
+  ```bash
+  sudo apt install build-essential pkg-config libasound2-dev libdbus-1-dev zenity
+  ```
+
+### Build and install the package
 
 ```bash
-sudo apt install libasound2-dev libdbus-1-dev pkg-config   # build dependencies
+cargo install cargo-deb                 # once
+cargo deb                               # builds and packages: target/debian/pmaniw_<version>_amd64.deb
+sudo apt install ./target/debian/pmaniw_*_amd64.deb
+```
+
+This puts `pmaniw` in `/usr/bin` and **pmAniW** in your app menu (Audio/Video).
+
+The package needs the same or a newer C library as the machine it was built on, so build it on the oldest system you want it to install on.
+
+**Update** after pulling new code: `git pull`, then run `cargo deb` and the `apt install` line again.
+**Remove:** `sudo apt remove pmaniw`. Your settings in `~/.config/pmaniw` are kept.
+
+### Or run it without installing
+
+```bash
 cargo build --release
-cargo test
-cargo deb            # the .deb (cargo install cargo-deb)
+./target/release/pmaniw
 ```
 
-## Run
+`cargo test` runs the tests.
+
+## 3. Configure Plex
+
+Local music works without any setup. To play from a Plex Media Server, the player needs the server's address and your Plex token.
+
+**1. Find your token.** Sign in to Plex Web (https://app.plex.tv, or `http://<server>:32400/web`), open any song or album, and choose **⋯ → Get Info → View XML**. A new tab opens; its address ends in `X-Plex-Token=xxxxxxxxxxxx`. That value is your token.
+
+**2. Save the address and token** in `~/.config/pmaniw/plex.env`, readable only by you:
 
 ```bash
-pmaniw                              # last time's playlist and settings
-pmaniw ~/Music/Album  song.flac     # play these (folders are searched)
-pmaniw skin.wsz                     # wear a skin (or drop one on a window)
-pmaniw --library                    # open the Plex library too
-pmaniw --scale 3                    # 1 to 8
-pmaniw --screenshot out.png         # render the windows without a display
-```
-
-## Plex
-
-Put your server's address and token in `~/.config/pmaniw/plex.env`:
-
-```
+mkdir -p ~/.config/pmaniw
+cat > ~/.config/pmaniw/plex.env <<'EOF'
 PLEX_URL=http://your-server:32400
 PLEX_TOKEN=your-token
+EOF
+chmod 600 ~/.config/pmaniw/plex.env
 ```
 
-You can also use the `PLEX_URL` and `PLEX_TOKEN` environment variables. To find your token, open any item in Plex Web and choose **⋯ → Get Info → View XML**; the token is the `X-Plex-Token=` value at the end of the address.
+`PLEX_URL` is the address you'd use for Plex Web, without `/web`: a host name or IP address and port 32400, or `https://...` for a secure connection. You can also set `PLEX_URL` and `PLEX_TOKEN` as environment variables; they win over the file.
 
-Open the library with **Alt+L**, by clicking the logo at the bottom right of the main window, or with `--library`.
+**3. Check it.** Start the player and open the library (Alt+L). It should list Artists, Albums, Playlists and Recently added. If it says Plex isn't set up, the file is missing or one of the two lines is empty. If a list shows an error, check that the server is reachable from this machine (`curl http://your-server:32400/identity`) and that the token is current: signing out of all devices in Plex cancels it.
+
+Keep the token private: it gives full access to your Plex account.
+
+## 4. Using it
+
+### First start
+
+Run `pmaniw`, or pick **pmAniW** from the app menu. The main window opens with the equalizer and playlist docked under it. From then on it starts with the playlist, settings and window places you had when you closed it.
+
+### Playing your music files
+
+- Click **Eject** (or press `l`) to open files, or press **Shift+L** to open a folder (subfolders are included).
+- Or drop files or folders on a window: on the main window they replace the playlist, on the playlist they're added.
+- Or name them when starting: `pmaniw ~/Music/Album song.flac playlist.m3u`.
+- In the playlist, **ADD** adds files or a folder, **REM** removes, **SEL** selects, **MISC → SORT LIST** sorts, **LIST** starts a new list or loads and saves `.m3u` playlists. Press and drag up to pick from these menus, as in the original.
+
+### Playing from Plex
+
+Open the library with **Alt+L**, by clicking the logo at the bottom right of the main window, or start with `pmaniw --library`.
 
 | In the library | |
 |---|---|
@@ -64,7 +112,23 @@ Open the library with **Alt+L**, by clicking the logo at the bottom right of the
 | Type | filter the list (Esc clears) |
 | Backspace, click the header | back |
 
-## Keys
+Plex songs and local files can share one playlist, and it is saved with your settings.
+
+### The windows
+
+- Drag a window by its title bar. Windows snap to each other and to the screen edges; dragging the main window moves the windows docked to it.
+- **EQ** and **PL** on the main window (or Alt+G, Alt+E) show and hide the equalizer and playlist.
+- Double-click the main title bar for **windowshade**, a thin bar with mini controls.
+- **Ctrl+D**, or the D in the strip on the left of the main window, doubles the size. `pmaniw --scale 3` starts at another size (1 to 8).
+- Drag the bottom-right corner of the playlist or library to resize it.
+- Click the time to show the time left. Click the visualizer to switch between spectrum, oscilloscope and off.
+- **Equalizer:** ON turns it on, PRESETS steps through the presets, the sliders set the preamp and the 10 bands.
+
+### Skins
+
+Drop a `.wsz` file on any window, use the options button (top left of the main window), or start with `pmaniw skin.wsz`. The skin you wear is remembered. Thousands are at the Winamp Skin Museum (https://skins.webamp.org/).
+
+### Keys
 
 | Key | |
 |---|---|
@@ -78,7 +142,18 @@ Open the library with **Alt+L**, by clicking the logo at the bottom right of the
 | Alt+G, Alt+E, Alt+L | equalizer, playlist, Plex library |
 | In the playlist: ↑ ↓ Enter Delete Ctrl+A | select, play, remove, select all |
 
-Click the time to show the time left. Click the visualizer to switch modes. The options button (top left) loads a skin.
+Media keys and the desktop's media controls work too.
+
+### Command line
+
+```bash
+pmaniw                              # last time's playlist and settings
+pmaniw ~/Music/Album  song.flac     # play these (folders are searched)
+pmaniw skin.wsz                     # wear a skin
+pmaniw --library                    # open the Plex library too
+pmaniw --scale 3                    # 1 to 8
+pmaniw --screenshot out.png         # render the windows without a display
+```
 
 ## Files
 
